@@ -627,6 +627,18 @@
       filter: drop-shadow(0 6px 16px rgba(15, 23, 42, 0.14));
     }
 
+    .svg-preview-box svg .export-toggle {
+      cursor: pointer;
+    }
+
+    .svg-preview-box svg .export-dimmed {
+      opacity: 0.14;
+    }
+
+    .svg-preview-box svg .export-dimmed:hover {
+      opacity: 0.36;
+    }
+
     .studio-controls {
       display: flex;
       flex-direction: column;
@@ -1152,12 +1164,13 @@
             <button class="btn" id="copySeedLinkBtn">🔗 Link</button>
           </div>
           <div id="seedLengthInfo" style="font-size:11.5px;color:#64748b;margin-top:4px;"></div>
+          <div style="font-size:11px;color:#64748b;margin-top:3px;">New compact IDs start with <strong>!</strong> and are case-sensitive — copy exactly.</div>
         </div>
 
         <div>
           <div style="font-size:12px;font-weight:700;color:#475569;margin-bottom:5px;">Load a SeedID</div>
           <div class="seed-input-row">
-            <input type="text" id="loadSeedInput" class="text-input" placeholder="Paste SeedID here (e.g. S002002)..." />
+            <input type="text" id="loadSeedInput" class="text-input" placeholder="Paste SeedID here (e.g. !S2tHg:cD)..." />
             <button class="btn primary" id="loadSeedBtn">📥 Load</button>
           </div>
         </div>
@@ -1203,6 +1216,7 @@
               <button class="btn sm" data-svg-theme="orange">🍊 Orange Flat</button>
               <button class="btn sm" data-svg-theme="print">📄 Clean Print</button>
             </div>
+            <div class="hud-hint" style="margin-top:2px;">👆 Click a shape or line in the preview to dim it — dimmed items are left out of SVG, copy, and PNG exports. Click again to restore.</div>
           </div>
 
           <!-- Right: Studio Settings -->
@@ -1335,6 +1349,10 @@
       const DEFAULT_STROKE = "#e11d68";
       const DEFAULT_DOT_COLOR = "#ef4444";
 
+      // v2 SeedID alphabet: 64 case-sensitive URL-safe symbols (A/a are different).
+      const SEED_V2_PREFIX = "!";
+      const SEED_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_";
+
       // 16 classroom & textbook colors (indexed 0..f for ultra-compact SeedID)
       const PRESET_COLORS = [
         "#e11d68", // 0: Textbook Magenta/Rose
@@ -1446,8 +1464,10 @@
         draftPts: [], // [{q, r}] while drawing
         hoverLattice: null, // {q, r}
         hoverHit: null, // { type, id/key }
+        hoverVertex: null, // { type, id, index }
         marquee: null, // { startSx, startSy, curSx, curSy }
         dragMove: null, // { startQ, startR, lastDq, lastDr, beforeSnap }
+        vertexDrag: null, // { pointerId, type, id, index, q, r, before, moved }
         pointers: new Map(), // active PointerEvents for touch pinch/pan
         pinchState: null,
         panState: null,
@@ -1474,6 +1494,8 @@
           showShapes: true,
           showLines: true,
           showCustomDots: true,
+          hiddenShapes: new Set(),
+          hiddenLines: new Set(),
           borderCard: true,
           roundedCard: true,
           cornerRadius: 14,
@@ -2128,20 +2150,149 @@
         return { color: DEFAULT_STROKE, next: pos + 1 };
       }
 
-      function encodeBoardToSeed(onlySelected = false) {
-        const shapes = onlySelected
-          ? state.shapes.filter(s => state.selected.shapes.has(s.id))
-          : state.shapes;
-        const lines = onlySelected
-          ? state.lines.filter(l => state.selected.lines.has(l.id))
-          : state.lines;
+      /* ---- v2 SeedID: case-sensitive 64-symbol alphabet, packed lattice points ---- */
+      function encodeSeedNumber(n) {
+        if (!Number.isFinite(n) || n < 0) throw new Error("Invalid SeedID coordinate.");
+        let out = "";
+        do {
+          out = SEED_ALPHABET[n % 64] + out;
+          n = Math.floor(n / 64);
+        } while (n > 0);
+        return out;
+      }
+
+      function decodeSeedNumber(str) {
+        if (!str) throw new Error("Invalid SeedID coordinate.");
+        let n = 0;
+        for (const ch of str) {
+          const d = SEED_ALPHABET.indexOf(ch);
+          if (d < 0) throw new Error("Invalid SeedID coordinate symbol.");
+          n = n * 64 + d;
+        }
+        return n;
+      }
+
+      // q/r in 0..7 pack into one symbol (3 bits each). Larger values use ~q.r.
+      function encodeSeedPoint(q, r) {
+        if (q >= 0 && q < 8 && r >= 0 && r < 8) {
+          return SEED_ALPHABET[q * 8 + r];
+        }
+        return `~${encodeSeedNumber(q)}.${encodeSeedNumber(r)}.`;
+      }
+
+      function decodeSeedPointsV2(str) {
+        const pts = [];
+        let i = 0;
+        while (i < str.length) {
+          const ch = str[i++];
+          if (ch === "~") {
+            const qEnd = str.indexOf(".", i);
+            const rEnd = str.indexOf(".", qEnd + 1);
+            if (qEnd < 0 || rEnd < 0) throw new Error("Invalid packed SeedID point.");
+            pts.push({
+              q: decodeSeedNumber(str.slice(i, qEnd)),
+              r: decodeSeedNumber(str.slice(qEnd + 1, rEnd))
+            });
+            i = rEnd + 1;
+          } else {
+            const packed = SEED_ALPHABET.indexOf(ch);
+            if (packed < 0) throw new Error("Invalid SeedID point symbol.");
+            pts.push({ q: Math.floor(packed / 8), r: packed % 8 });
+          }
+        }
+        return pts;
+      }
+
+      // A..P = preset color index; x + 6 hex = custom color. Case-sensitive.
+      function encodeColorV2(hex) {
+        const norm = (hex || "").toLowerCase();
+        const idx = PRESET_COLORS.indexOf(norm);
+        if (idx >= 0) return String.fromCharCode(65 + idx);
+        return `x${norm.replace("#", "").slice(0, 6)}`;
+      }
+
+      function decodeColorV2(str, pos) {
+        const ch = str[pos];
+        if (ch >= "A" && ch <= "P") {
+          return { color: PRESET_COLORS[ch.charCodeAt(0) - 65] || DEFAULT_STROKE, next: pos + 1 };
+        }
+        if (ch === "x") {
+          const hex = str.slice(pos + 1, pos + 7);
+          if (!/^[0-9a-f]{6}$/i.test(hex)) throw new Error("Invalid SeedID color.");
+          return { color: `#${hex.toLowerCase()}`, next: pos + 7 };
+        }
+        throw new Error("Invalid SeedID color symbol.");
+      }
+
+      function encodeFlagsV2(s, isShape) {
+        let flags = "";
+        if ((s.strokeColor || "").toLowerCase() !== DEFAULT_STROKE) flags += `c${encodeColorV2(s.strokeColor)}`;
+        if (isShape && (s.fillColor || "").toLowerCase() !== (s.strokeColor || "").toLowerCase()) flags += `f${encodeColorV2(s.fillColor)}`;
+        if (isShape) {
+          const aDigit = Math.round(Math.max(0, Math.min(1, s.fillAlpha ?? 0.22)) * 9);
+          if (aDigit !== 2) flags += `a${SEED_ALPHABET[aDigit]}`;
+        }
+        const width = s.lineWidth || 2;
+        if (width !== 2) flags += `w${SEED_ALPHABET[Math.max(0, Math.min(4, width - 1))]}`;
+        if (s.dashed) flags += "d";
+        if (s.hidden) flags += "h";
+        return flags;
+      }
+
+      function parseFlagsV2(flagStr, defaults) {
+        const res = { ...defaults };
+        let i = 0;
+        while (i < flagStr.length) {
+          const ch = flagStr[i];
+          if (ch === "c") {
+            const dec = decodeColorV2(flagStr, i + 1);
+            res.strokeColor = dec.color;
+            res.color = dec.color;
+            if (!res._explicitFill) res.fillColor = dec.color;
+            i = dec.next;
+          } else if (ch === "f") {
+            const dec = decodeColorV2(flagStr, i + 1);
+            res.fillColor = dec.color;
+            res._explicitFill = true;
+            i = dec.next;
+          } else if (ch === "a") {
+            const d = SEED_ALPHABET.indexOf(flagStr[i + 1]);
+            res.fillAlpha = d >= 0 ? Math.min(9, d) / 9 : 0.22;
+            i += 2;
+          } else if (ch === "w") {
+            const w = SEED_ALPHABET.indexOf(flagStr[i + 1]);
+            res.lineWidth = Math.max(1, Math.min(5, w + 1));
+            i += 2;
+          } else if (ch === "d") {
+            res.dashed = true;
+            i += 1;
+          } else if (ch === "h") {
+            res.hidden = true;
+            i += 1;
+          } else {
+            i += 1;
+          }
+        }
+        delete res._explicitFill;
+        return res;
+      }
+
+      function encodeBoardToSeed(onlySelected = false, exclude = null) {
+        const excludedShapes = exclude?.shapes instanceof Set ? exclude.shapes : new Set();
+        const excludedLines = exclude?.lines instanceof Set ? exclude.lines : new Set();
+        const shapes = state.shapes.filter(s =>
+          (!onlySelected || state.selected.shapes.has(s.id)) && !excludedShapes.has(s.id)
+        );
+        const lines = state.lines.filter(l =>
+          (!onlySelected || state.selected.lines.has(l.id)) && !excludedLines.has(l.id)
+        );
         const dotList = onlySelected
           ? Array.from(state.selected.dots).map(k => state.dots[k]).filter(Boolean)
           : Object.values(state.dots);
 
         const modeChar = state.gridMode === "tri" ? "T" : "S";
         if (shapes.length === 0 && lines.length === 0 && dotList.length === 0) {
-          return modeChar;
+          return SEED_V2_PREFIX + modeChar;
         }
 
         // Normalize all coordinates so minQ = 0, minR = 0 for shortest possible string
@@ -2150,37 +2301,23 @@
         for (const l of lines) for (const p of l.pts) { if (p.q < minQ) minQ = p.q; if (p.r < minR) minR = p.r; }
         for (const d of dotList) { if (d.q < minQ) minQ = d.q; if (d.r < minR) minR = d.r; }
 
-        const encPts = (pts) => pts.map(p => encodeCoord(p.q - minQ) + encodeCoord(p.r - minR)).join("");
+        const encPts = (pts) => pts.map(p => encodeSeedPoint(p.q - minQ, p.r - minR)).join("");
+        const encFlags = (item, isShape) => {
+          const flags = encodeFlagsV2(item, isShape);
+          return flags ? `:${flags}` : "";
+        };
 
-        const shapeTokens = shapes.map(s => {
-          let flags = "";
-          if ((s.strokeColor || "").toLowerCase() !== DEFAULT_STROKE) flags += `C${encodeColorCompact(s.strokeColor)}`;
-          if ((s.fillColor || "").toLowerCase() !== (s.strokeColor || "").toLowerCase()) flags += `F${encodeColorCompact(s.fillColor)}`;
-          const aDigit = Math.round(Math.max(0, Math.min(1, s.fillAlpha ?? 0.22)) * 9);
-          if (aDigit !== 2) flags += `A${aDigit}`;
-          if ((s.lineWidth || 2) !== 2) flags += `W${s.lineWidth}`;
-          if (s.dashed) flags += "D";
-          if (s.hidden) flags += "H";
-          return encPts(s.pts) + (flags ? `:${flags}` : "");
-        });
-
-        const lineTokens = lines.map(l => {
-          let flags = "";
-          if ((l.strokeColor || "").toLowerCase() !== DEFAULT_STROKE) flags += `C${encodeColorCompact(l.strokeColor)}`;
-          if ((l.lineWidth || 2) !== 2) flags += `W${l.lineWidth}`;
-          if (l.dashed) flags += "D";
-          if (l.hidden) flags += "H";
-          return encPts(l.pts) + (flags ? `:${flags}` : "");
-        });
+        const shapeTokens = shapes.map(s => encPts(s.pts) + encFlags(s, true));
+        const lineTokens = lines.map(l => encPts(l.pts) + encFlags(l, false));
 
         const dotTokens = dotList.map(d => {
           let flags = "";
-          if (d.color && d.color.toLowerCase() !== DEFAULT_DOT_COLOR) flags += `C${encodeColorCompact(d.color)}`;
-          if (d.hidden) flags += "H";
-          return encodeCoord(d.q - minQ) + encodeCoord(d.r - minR) + (flags ? `:${flags}` : "");
+          if (d.color && d.color.toLowerCase() !== DEFAULT_DOT_COLOR) flags += `c${encodeColorV2(d.color)}`;
+          if (d.hidden) flags += "h";
+          return encodeSeedPoint(d.q - minQ, d.r - minR) + (flags ? `:${flags}` : "");
         });
 
-        let out = modeChar + shapeTokens.join(",");
+        let out = SEED_V2_PREFIX + modeChar + shapeTokens.join(",");
         if (lineTokens.length > 0 || dotTokens.length > 0) {
           out += "|" + lineTokens.join(",");
         }
@@ -2192,11 +2329,13 @@
 
       function decodeSeedToBoard(rawSeed) {
         const trimmed = (rawSeed || "").trim();
-        if (!trimmed || (trimmed[0] !== "S" && trimmed[0] !== "T")) {
-          throw new Error("SeedID must start with 'S' (Square) or 'T' (Triangular).");
+        const isV2 = trimmed[0] === SEED_V2_PREFIX;
+        const core = isV2 ? trimmed.slice(1) : trimmed;
+        if (!core || (core[0] !== "S" && core[0] !== "T")) {
+          throw new Error("SeedID must start with 'S'/'T' or '!S'/'!T'.");
         }
-        const gridMode = trimmed[0] === "T" ? "tri" : "square";
-        const body = trimmed.slice(1);
+        const gridMode = core[0] === "T" ? "tri" : "square";
+        const body = core.slice(1);
         const sections = body.split("|");
         const shapesSec = sections[0] || "";
         const linesSec = sections[1] || "";
@@ -2240,15 +2379,18 @@
           return res;
         };
 
+        const decodePointPart = isV2 ? decodeSeedPointsV2 : decodeCoords;
+        const parseFlagPart = isV2 ? parseFlagsV2 : parseFlags;
+
         let nextId = 1;
         const shapes = [];
         if (shapesSec) {
           for (const tok of shapesSec.split(",")) {
             if (!tok) continue;
             const [coordPart, flagPart = ""] = tok.split(":");
-            const pts = decodeCoords(coordPart);
+            const pts = decodePointPart(coordPart);
             if (pts.length < 3) continue;
-            const style = parseFlags(flagPart, {
+            const style = parseFlagPart(flagPart, {
               strokeColor: DEFAULT_STROKE,
               fillColor: DEFAULT_STROKE,
               fillAlpha: 0.22,
@@ -2265,9 +2407,9 @@
           for (const tok of linesSec.split(",")) {
             if (!tok) continue;
             const [coordPart, flagPart = ""] = tok.split(":");
-            const pts = decodeCoords(coordPart);
+            const pts = decodePointPart(coordPart);
             if (pts.length < 2) continue;
-            const style = parseFlags(flagPart, {
+            const style = parseFlagPart(flagPart, {
               strokeColor: DEFAULT_STROKE,
               lineWidth: 2,
               dashed: false,
@@ -2282,10 +2424,10 @@
           for (const tok of dotsSec.split(",")) {
             if (!tok) continue;
             const [coordPart, flagPart = ""] = tok.split(":");
-            const pts = decodeCoords(coordPart);
+            const pts = decodePointPart(coordPart);
             if (pts.length < 1) continue;
             const p = pts[0];
-            const style = parseFlags(flagPart, { color: DEFAULT_DOT_COLOR, hidden: false });
+            const style = parseFlagPart(flagPart, { color: DEFAULT_DOT_COLOR, hidden: false });
             dots[dotKey(p.q, p.r)] = { q: p.q, r: p.r, color: style.color, hidden: style.hidden, sizeScale: 1.25 };
           }
         }
@@ -2385,6 +2527,7 @@
         state.selected.shapes.clear();
         state.selected.lines.clear();
         state.selected.dots.clear();
+        state.hoverVertex = null;
         hideMiniPopovers();
         positionMiniToolbar();
         updateInspectorHUD();
@@ -2469,6 +2612,55 @@
         }
 
         return null;
+      }
+
+      // Vertex handles take priority over whole-shape moves when close enough.
+      // Selected vertices win first; unselected vertices are ignored when a styled dot sits there.
+      function hitVertexAtScreen(sx, sy, tol = 11) {
+        const checkItem = (kind, item, selected) => {
+          if (item.hidden && !state.showHidden) return null;
+          if (state.selectFilter !== "all" && state.selectFilter !== kind) return null;
+          for (let i = item.pts.length - 1; i >= 0; i--) {
+            const p = item.pts[i];
+            const k = dotKey(p.q, p.r);
+            const styledDot = state.dots[k];
+            if (!selected && styledDot && (!styledDot.hidden || state.showHidden)) continue;
+            const wp = latticeToWorld(p.q, p.r);
+            const sc = worldToScreen(wp.x, wp.y);
+            if (Math.hypot(sx - sc.x, sy - sc.y) <= tol) {
+              return { type: kind, id: item.id, index: i, q: p.q, r: p.r };
+            }
+          }
+          return null;
+        };
+
+        const checkGroup = (kind, selectedOnly) => {
+          const list = kind === "shape" ? state.shapes : state.lines;
+          const selectedSet = kind === "shape" ? state.selected.shapes : state.selected.lines;
+          for (let i = list.length - 1; i >= 0; i--) {
+            const item = list[i];
+            if (selectedOnly !== selectedSet.has(item.id)) continue;
+            const hit = checkItem(kind, item, selectedOnly);
+            if (hit) return hit;
+          }
+          return null;
+        };
+
+        // Selected shapes first, then selected lines, then any other line/shape vertex.
+        return checkGroup("shape", true)
+          || checkGroup("line", true)
+          || checkGroup("line", false)
+          || checkGroup("shape", false);
+      }
+
+      function setVertexPoint(vertex, q, r) {
+        const list = vertex.type === "shape" ? state.shapes : state.lines;
+        const item = list.find(it => it.id === vertex.id);
+        const p = item && item.pts[vertex.index];
+        if (!p || (p.q === q && p.r === r)) return false;
+        p.q = q;
+        p.r = r;
+        return true;
       }
 
       function isHitSelected(hit) {
@@ -3212,6 +3404,50 @@
           ctx.restore();
         }
 
+        // 4.5 Editable Vertex Handles (selected shape/line corners)
+        if (state.tool === "select") {
+          const vr = 5.6 / zoom;
+          const handleItems = [];
+          const addHandleItem = (kind, item) => {
+            if (!item || (item.hidden && !state.showHidden)) return;
+            if (state.selectFilter !== "all" && state.selectFilter !== kind) return;
+            if (handleItems.some(h => h.kind === kind && h.item.id === item.id)) return;
+            handleItems.push({ kind, item });
+          };
+          for (const s of state.shapes) {
+            if (state.selected.shapes.has(s.id)) addHandleItem("shape", s);
+          }
+          for (const l of state.lines) {
+            if (state.selected.lines.has(l.id)) addHandleItem("line", l);
+          }
+          if (state.hoverHit && (state.hoverHit.type === "shape" || state.hoverHit.type === "line")) {
+            const kind = state.hoverHit.type;
+            const list = kind === "shape" ? state.shapes : state.lines;
+            addHandleItem(kind, list.find(it => it.id === state.hoverHit.id));
+          }
+
+          ctx.save();
+          ctx.setLineDash([]);
+          for (const { kind, item } of handleItems) {
+            for (let i = 0; i < item.pts.length; i++) {
+              const p = item.pts[i];
+              const wp = latticeToWorld(p.q, p.r);
+              const isHot = state.hoverVertex &&
+                state.hoverVertex.type === kind &&
+                state.hoverVertex.id === item.id &&
+                state.hoverVertex.index === i;
+              ctx.beginPath();
+              ctx.arc(wp.x, wp.y, isHot ? vr * 1.35 : vr, 0, Math.PI * 2);
+              ctx.fillStyle = isHot ? "#f59e0b" : "#ffffff";
+              ctx.fill();
+              ctx.strokeStyle = isHot ? "#ffffff" : "#1d8f70";
+              ctx.lineWidth = (isHot ? 2.6 : 2) / zoom;
+              ctx.stroke();
+            }
+          }
+          ctx.restore();
+        }
+
         // 5. Pick's Theorem i (Green) & b (Red) Dot Highlights
         if (state.highlightPickDots && state.lastAnalysis && state.lastAnalysis.pickStatus === "ok") {
           const hr = Math.max(4.8, 5.8 / Math.pow(zoom, 0.15));
@@ -3391,6 +3627,10 @@
           state.marquee = null;
           state.dragMove = null;
           state.erasingDrag = null;
+          if (state.vertexDrag) {
+            if (state.vertexDrag.moved) commitHistory(state.vertexDrag.before);
+            state.vertexDrag = null;
+          }
           const pts = Array.from(state.pointers.values());
           const midX = (pts[0].x + pts[1].x) / 2;
           const midY = (pts[0].y + pts[1].y) / 2;
@@ -3462,8 +3702,28 @@
           return;
         }
 
-        // Tool: Select & Move / Marquee
+        // Tool: Select & Move / Marquee / Reshape vertices
         if (state.tool === "select") {
+          const vertexHit = hitVertexAtScreen(e.clientX, e.clientY, e.pointerType === "touch" ? 18 : 12);
+          if (vertexHit) {
+            selectHit({ type: vertexHit.type, id: vertexHit.id });
+            state.marquee = null;
+            state.dragMove = null;
+            state.erasingDrag = null;
+            state.vertexDrag = {
+              pointerId: e.pointerId,
+              type: vertexHit.type,
+              id: vertexHit.id,
+              index: vertexHit.index,
+              q: vertexHit.q,
+              r: vertexHit.r,
+              before: createSnapshot(),
+              moved: false
+            };
+            canvas.style.cursor = "move";
+            return;
+          }
+
           const hit = hitTestAtScreen(e.clientX, e.clientY, state.selectFilter);
           if (hit) {
             if (!isHitSelected(hit) || e.shiftKey) {
@@ -3531,6 +3791,23 @@
           return;
         }
 
+        // Active Vertex Reshape (Snapped to Lattice!)
+        if (state.vertexDrag && state.vertexDrag.pointerId === e.pointerId) {
+          const w = screenToWorld(e.clientX, e.clientY);
+          const near = worldToLatticeNearest(w.x, w.y);
+          if (near.q !== state.vertexDrag.q || near.r !== state.vertexDrag.r) {
+            if (setVertexPoint(state.vertexDrag, near.q, near.r)) {
+              state.vertexDrag.q = near.q;
+              state.vertexDrag.r = near.r;
+              state.vertexDrag.moved = true;
+              positionMiniToolbar();
+              updateInspectorHUD();
+            }
+          }
+          canvas.style.cursor = "move";
+          return;
+        }
+
         // Active Drag-Move of Selected Group (Snapped to Lattice!)
         if (state.dragMove && state.dragMove.pointerId === e.pointerId) {
           const w = screenToWorld(e.clientX, e.clientY);
@@ -3575,6 +3852,13 @@
         } else {
           state.hoverHit = null;
         }
+
+        state.hoverVertex = state.tool === "select"
+          ? hitVertexAtScreen(e.clientX, e.clientY, 12)
+          : null;
+        if (state.tool === "select") {
+          canvas.style.cursor = state.hoverVertex ? "move" : (state.hoverHit ? "grab" : "default");
+        }
       }
 
       function onPointerUp(e) {
@@ -3585,6 +3869,14 @@
 
         if (state.panState && state.panState.pointerId === e.pointerId) {
           state.panState = null;
+          updateToolCursor();
+        }
+
+        if (state.vertexDrag && state.vertexDrag.pointerId === e.pointerId) {
+          if (state.vertexDrag.moved) {
+            commitHistory(state.vertexDrag.before);
+          }
+          state.vertexDrag = null;
           updateToolCursor();
         }
 
@@ -3664,8 +3956,9 @@
         return { x: rx, y: ry };
       }
 
-      function buildExportSVG() {
+      function buildExportSVG(options = {}) {
         const cfg = state.svgSettings;
+        const previewMode = options.preview === true;
         const useSelected = cfg.scope === "selected" && hasAnySelection();
         const mode = state.gridMode;
 
@@ -3688,9 +3981,20 @@
           allDots.set(k, d);
         }
 
-        // Render set: puzzle-board toggles only affect drawing, not the framing.
-        const shapes = cfg.showShapes ? allShapes : [];
-        const lines = cfg.showLines ? allLines : [];
+        // Per-item export toggles: dimmed in preview, omitted from exported files.
+        const hiddenShapeIds = cfg.hiddenShapes instanceof Set ? cfg.hiddenShapes : new Set();
+        const hiddenLineIds = cfg.hiddenLines instanceof Set ? cfg.hiddenLines : new Set();
+        const excludedShapeIds = new Set(hiddenShapeIds);
+        const excludedLineIds = new Set(hiddenLineIds);
+        if (!cfg.showShapes) for (const sh of allShapes) excludedShapeIds.add(sh.id);
+        if (!cfg.showLines) for (const ln of allLines) excludedLineIds.add(ln.id);
+
+        const shapes = allShapes.filter(sh => !excludedShapeIds.has(sh.id));
+        const lines = allLines.filter(ln => !excludedLineIds.has(ln.id));
+        const previewShapes = cfg.showShapes ? allShapes : [];
+        const previewLines = cfg.showLines ? allLines : [];
+        const renderShapes = previewMode ? previewShapes : shapes;
+        const renderLines = previewMode ? previewLines : lines;
         const customDotMap = cfg.showCustomDots ? allDots : new Map();
 
         // Collect all raw world points of content to compute exact framing
@@ -3766,8 +4070,9 @@
         }
 
         const safetyMargin = cfg.safetyGrid ? GRID_STEP * 0.68 : GRID_STEP * 0.3;
-        // Each enabled footer line gets its own strip; hiding SeedID removes its space.
-        const showAreaLabel = cfg.includeArea && shapes.length > 0;
+        // Footer geometry follows the board contents, not per-item export dimming,
+        // so clicking shapes/lines off never shifts the grid or card framing.
+        const showAreaLabel = cfg.includeArea && allShapes.length > 0;
         const footerLines = (showAreaLabel ? 1 : 0) + (cfg.includeSeed ? 1 : 0);
         const extraBottom = footerLines === 2 ? 44 : cfg.includeSeed ? 28 : (showAreaLabel ? 18 : 0);
         const vbX = contentMinX - safetyMargin;
@@ -3778,7 +4083,7 @@
         const r2 = (n) => Number(n.toFixed(2));
         const borderStrokeW = cfg.borderCard ? 4 : 0;
         const cornerR = cfg.roundedCard ? cfg.cornerRadius : 0;
-        const seedText = encodeBoardToSeed(useSelected);
+        const seedText = encodeBoardToSeed(useSelected, { shapes: excludedShapeIds, lines: excludedLineIds });
 
         const parts = [];
         parts.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${r2(vbX)} ${r2(vbY)} ${r2(vbW)} ${r2(vbH)}" width="${Math.round(vbW)}" height="${Math.round(vbH)}">`);
@@ -3823,9 +4128,9 @@
         }
 
         // 4. Shapes
-        if (shapes.length > 0) {
+        if (renderShapes.length > 0) {
           parts.push(`  <g id="shapes" stroke-linecap="round" stroke-linejoin="round">`);
-          for (const sh of shapes) {
+          for (const sh of renderShapes) {
             const ptsStr = sh.pts.map(p => {
               const wp = latticeToWorld(p.q, p.r, mode);
               const tp = applyExportWorldTransform(wp.x, wp.y, cx, cy, cfg);
@@ -3836,15 +4141,18 @@
             const fillAttr = fillOpacity > 0.01 ? `fill="${sh.fillColor || sh.strokeColor}" fill-opacity="${r2(fillOpacity)}"` : `fill="none"`;
             const dashAttr = sh.dashed ? ` stroke-dasharray="${r2(Math.max(8, lw * 3.2))} ${r2(Math.max(6, lw * 2.4))}"` : "";
             const opAttr = sh.hidden ? ` opacity="0.32"` : "";
-            parts.push(`    <polygon points="${ptsStr}" ${fillAttr} stroke="${sh.strokeColor}" stroke-width="${lw}"${dashAttr}${opAttr} />`);
+            const toggleAttrs = previewMode
+              ? ` class="export-toggle${hiddenShapeIds.has(sh.id) ? " export-dimmed" : ""}" data-export-kind="shape" data-export-id="${sh.id}"`
+              : "";
+            parts.push(`    <polygon${toggleAttrs} points="${ptsStr}" ${fillAttr} stroke="${sh.strokeColor}" stroke-width="${lw}"${dashAttr}${opAttr} />`);
           }
           parts.push(`  </g>`);
         }
 
         // 5. Lines
-        if (lines.length > 0) {
+        if (renderLines.length > 0) {
           parts.push(`  <g id="lines" fill="none" stroke-linecap="round" stroke-linejoin="round">`);
-          for (const ln of lines) {
+          for (const ln of renderLines) {
             const ptsStr = ln.pts.map(p => {
               const wp = latticeToWorld(p.q, p.r, mode);
               const tp = applyExportWorldTransform(wp.x, wp.y, cx, cy, cfg);
@@ -3853,7 +4161,10 @@
             const lw = STROKE_WIDTHS[(ln.lineWidth || 2) - 1] || 2.5;
             const dashAttr = ln.dashed ? ` stroke-dasharray="${r2(Math.max(8, lw * 3.2))} ${r2(Math.max(6, lw * 2.4))}"` : "";
             const opAttr = ln.hidden ? ` opacity="0.32"` : "";
-            parts.push(`    <polyline points="${ptsStr}" stroke="${ln.strokeColor}" stroke-width="${lw}"${dashAttr}${opAttr} />`);
+            const toggleAttrs = previewMode
+              ? ` class="export-toggle${hiddenLineIds.has(ln.id) ? " export-dimmed" : ""}" data-export-kind="line" data-export-id="${ln.id}"`
+              : "";
+            parts.push(`    <polyline${toggleAttrs} points="${ptsStr}" stroke="${ln.strokeColor}" stroke-width="${lw}"${dashAttr}${opAttr} />`);
           }
           parts.push(`  </g>`);
         }
@@ -3906,7 +4217,7 @@
       }
 
       function updateSvgStudioPreview() {
-        const { svg, width, height } = buildExportSVG();
+        const { svg, width, height } = buildExportSVG({ preview: true });
         document.getElementById("svgPreviewBox").innerHTML = svg;
         document.getElementById("svgDimBadge").textContent = `${width} × ${height} px`;
         const rotLabel = state.gridMode === "tri" ? "↻ 60°" : "↻ 90°";
@@ -3918,6 +4229,13 @@
           state.svgSettings.scope = "selected";
         } else if (!hasAnySelection()) {
           state.svgSettings.scope = "all";
+        }
+        const s = state.svgSettings;
+        for (const id of Array.from(s.hiddenShapes)) {
+          if (!state.shapes.some(sh => sh.id === id)) s.hiddenShapes.delete(id);
+        }
+        for (const id of Array.from(s.hiddenLines)) {
+          if (!state.lines.some(ln => ln.id === id)) s.hiddenLines.delete(id);
         }
         syncSvgStudioInputs();
         updateSvgStudioPreview();
@@ -4058,7 +4376,7 @@
         const hints = {
           draw: "✏️ Click dots to chain lines. Click first dot to auto-close loop, <b>Enter</b> to finish open line, <b>Esc</b> / <b>Right-Click</b> to cancel.",
           dot: "🔵 Click any lattice dot to paint it with the active dot color. Click again or Right-Click to reset it.",
-          select: "🖱️ Click or drag empty space for a marquee box. Drag selected shapes/lines/dots to shift them snapped to the grid!",
+          select: "🖱️ Click or drag empty space for a marquee box. Drag a shape corner to reshape it, or drag selected shapes/lines/dots to shift them snapped to the grid!",
           eraser: "🧹 Click or drag over any shape, line, or colored dot to remove/reset it.",
           pan: "✋ Drag anywhere to pan the endless dot grid. Scroll or pinch to zoom."
         };
@@ -4571,6 +4889,17 @@
           s.showLines = !blank;
           s.showCustomDots = !blank;
           syncSvgStudioInputs();
+          updateSvgStudioPreview();
+        });
+        document.getElementById("svgPreviewBox").addEventListener("click", (ev) => {
+          const target = ev.target.closest("[data-export-kind]");
+          if (!target) return;
+          const kind = target.getAttribute("data-export-kind");
+          const id = Number(target.getAttribute("data-export-id"));
+          const hiddenSet = kind === "shape" ? state.svgSettings.hiddenShapes : state.svgSettings.hiddenLines;
+          if (!Number.isFinite(id)) return;
+          if (hiddenSet.has(id)) hiddenSet.delete(id);
+          else hiddenSet.add(id);
           updateSvgStudioPreview();
         });
         bindSvgInput("svgBorderCard", "borderCard");
