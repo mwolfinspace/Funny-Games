@@ -620,10 +620,10 @@
   .option-bank {
     width: 100%;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: center;
     gap: clamp(8px, 1.1vw, 16px);
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
   }
   .option-card {
     position: relative;
@@ -631,7 +631,7 @@
     background: #ffffff;
     border: 3px solid var(--border);
     border-radius: 14px;
-    padding: 4%;
+    padding: 1%;
     cursor: pointer;
     box-shadow: var(--shadow-sm);
     transition: transform 0.14s ease, border-color 0.15s ease, box-shadow 0.15s ease;
@@ -2322,7 +2322,20 @@
     if (!bankWrap || !bankEl || !App.runtime.bank) return;
     const n = App.runtime.bank.length;
     const maxBankH = Math.min(window.innerHeight * 0.42, 300);
-    const w = computeRowCardWidth(n, bankEl.clientWidth - 8, maxBankH, 0.8, 12, 6);
+    const gap = 12;
+    const availW = bankEl.clientWidth - 8;
+    const hAvail = Math.max(60, maxBankH - 6);
+
+    // Wrapped grid: pick column count that keeps cards as large as possible within height
+    let bestW = 46;
+    for (let cols = 1; cols <= n; cols++) {
+      const rows = Math.ceil(n / cols);
+      const cw = (availW - gap * (cols - 1)) / cols;
+      const ch = cw * 0.8;
+      const totalH = rows * ch + gap * (rows - 1);
+      if (totalH <= hAvail && cw > bestW) bestW = cw;
+    }
+    const w = Math.max(46, Math.floor(bestW));
     bankEl.querySelectorAll('.option-card').forEach(el => {
       el.style.width = `${w}px`;
     });
