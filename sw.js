@@ -1,8 +1,8 @@
 // Generated service worker for the Fun Games hub.
-const CACHE_NAME = "fun-games-e4221a6d8f";
+const CACHE_NAME = "fun-games-38ad912e3c";
 const SHELL = [
   "./index.html",
-  "./manifest.webmanifest",
+  "./manifest.json",
   "./favicon.ico",
   "./icons/app-icon.svg",
   "./icons/app-icon-192.png",
