@@ -6,12 +6,40 @@
             name="viewport"
             content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
         />
+        <meta
+            name="description"
+            content="A colorful collection of math, logic, word, and puzzle games for kids."
+        />
+        <meta name="theme-color" content="#48dbfb" />
+        <meta name="mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta
+            name="apple-mobile-web-app-status-bar-style"
+            content="default"
+        />
+        <meta name="apple-mobile-web-app-title" content="Fun Games" />
+        <link rel="manifest" href="manifest.webmanifest" />
+        <link rel="icon" type="image/svg+xml" href="icons/app-icon.svg" />
+        <link
+            rel="icon"
+            type="image/png"
+            sizes="32x32"
+            href="icons/favicon-32.png"
+        />
+        <link
+            rel="icon"
+            type="image/png"
+            sizes="16x16"
+            href="icons/favicon-16.png"
+        />
+        <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
         <title>Fun Games for Kids!</title>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
         <link
             href="https://fonts.googleapis.com/css2?family=Fredoka+One&display=swap"
             rel="stylesheet"
+            crossorigin="anonymous"
         />
         <style>
             :root {
@@ -91,6 +119,48 @@
                 box-shadow: 0 2px 0 var(--button-shadow);
             }
 
+            .install-button {
+                position: fixed;
+                top: 18px;
+                right: 18px;
+                z-index: 200;
+                display: inline-flex;
+                align-items: center;
+                gap: 8px;
+                padding: 12px 18px;
+                border: none;
+                border-radius: 999px;
+                background: var(--button-color);
+                color: #fff;
+                font-family: inherit;
+                font-size: 1rem;
+                line-height: 1;
+                cursor: pointer;
+                box-shadow: 0 4px 0 var(--button-shadow);
+                transition:
+                    transform 0.2s ease,
+                    box-shadow 0.2s ease;
+            }
+
+            .install-button:hover {
+                transform: translateY(-2px);
+                box-shadow: 0 6px 0 var(--button-shadow);
+            }
+
+            .install-button:active {
+                transform: translateY(2px);
+                box-shadow: 0 2px 0 var(--button-shadow);
+            }
+
+            .install-button[hidden] {
+                display: none;
+            }
+
+            .install-button:disabled {
+                opacity: 0.65;
+                cursor: default;
+            }
+
             .games-grid {
                 display: grid;
                 grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
@@ -163,7 +233,19 @@
 
             .game-card .icon {
                 font-size: 80px;
-                margin-bottom: 15px;
+                width: 96px;
+                height: 96px;
+                margin: 0 auto 15px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+            }
+
+            .game-card .icon img {
+                width: 100%;
+                height: 100%;
+                display: block;
+                filter: drop-shadow(0 7px 10px rgba(15, 23, 42, 0.16));
             }
 
             .game-card h2 {
@@ -238,6 +320,19 @@
                 margin-left: 4px;
             }
 
+            @media (max-width: 600px) {
+                .install-button {
+                    top: 14px;
+                    right: 14px;
+                    padding: 10px;
+                    font-size: 1.2rem;
+                }
+
+                .install-button .label {
+                    display: none;
+                }
+            }
+
             .footer {
                 margin-top: 40px;
                 font-size: 0.9rem;
@@ -246,6 +341,17 @@
         </style>
     </head>
     <body>
+        <button
+            class="install-button"
+            id="installAppBtn"
+            type="button"
+            aria-label="Install Fun Games app"
+            hidden
+        >
+            <span aria-hidden="true">📲</span>
+            <span class="label">Install App</span>
+        </button>
+
         <div class="container">
             <h1 class="header-title">Fun Games!</h1>
 
@@ -1047,6 +1153,42 @@
             let activeSort = "date";
             let descending = true; // date -> newest first (default)
 
+            // ===== Per-game SVG icons =====
+            function iconPathForHref(href) {
+                const slug = String(href || "")
+                    .replace(/^\.\//, "")
+                    .replace(/\.html?$/i, "")
+                    .replace(/[\\/]+/g, "-")
+                    .replace(/[^A-Za-z0-9_-]+/g, "-")
+                    .replace(/-{2,}/g, "-")
+                    .replace(/^-|-$/g, "");
+                return `icons/${slug}.svg`;
+            }
+
+            function applyGameIcons() {
+                document.querySelectorAll(".game-card").forEach((card) => {
+                    const box = card.querySelector(".icon");
+                    if (!box || box.querySelector("img")) return;
+                    const fallback = box.textContent.trim();
+                    const img = document.createElement("img");
+                    img.src = iconPathForHref(card.getAttribute("href"));
+                    img.alt = "";
+                    img.width = 96;
+                    img.height = 96;
+                    img.loading = "lazy";
+                    img.decoding = "async";
+                    img.addEventListener(
+                        "error",
+                        () => {
+                            img.remove();
+                            box.textContent = fallback;
+                        },
+                        { once: true },
+                    );
+                    box.replaceChildren(img);
+                });
+            }
+
             function getCardData(card) {
                 const href = card.getAttribute("href").replace(/^\.\//, "");
                 const title = (card.querySelector("h2") || {}).textContent
@@ -1124,6 +1266,52 @@
                 });
             });
 
+            // ===== Install button + offline shell =====
+            const installBtn = document.getElementById("installAppBtn");
+            let installPrompt = null;
+            const isStandalone =
+                window.matchMedia("(display-mode: standalone)").matches ||
+                window.navigator.standalone === true;
+
+            if (isStandalone && installBtn) installBtn.hidden = true;
+
+            window.addEventListener("beforeinstallprompt", (event) => {
+                event.preventDefault();
+                installPrompt = event;
+                if (installBtn) installBtn.hidden = false;
+            });
+
+            if (installBtn) {
+                installBtn.addEventListener("click", async () => {
+                    if (!installPrompt) return;
+                    installBtn.disabled = true;
+                    installPrompt.prompt();
+                    try {
+                        await installPrompt.userChoice;
+                    } catch (_err) {}
+                    installPrompt = null;
+                    installBtn.disabled = false;
+                    installBtn.hidden = true;
+                });
+            }
+
+            window.addEventListener("appinstalled", () => {
+                installPrompt = null;
+                if (installBtn) installBtn.hidden = true;
+            });
+
+            if (
+                "serviceWorker" in navigator &&
+                (location.protocol === "http:" || location.protocol === "https:")
+            ) {
+                window.addEventListener("load", () => {
+                    navigator.serviceWorker
+                        .register("./sw.js", { updateViaCache: "none" })
+                        .catch(() => {});
+                });
+            }
+
+            applyGameIcons();
             renderSort();
         </script>
     </body>
