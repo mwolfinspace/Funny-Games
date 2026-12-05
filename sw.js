@@ -1,5 +1,5 @@
 // Generated service worker for the Fun Games hub.
-const CACHE_NAME = "fun-games-38ad912e3c";
+const CACHE_NAME = "fun-games-20261205-leap-slam";
 const SHELL = [
   "./index.html",
   "./manifest.json",
@@ -63,7 +63,8 @@ const SHELL = [
   "./icons/WordGame-index.svg",
   "./icons/caesar_wheel_cipher_game.svg",
   "./icons/turning_grille_cipher_game.svg",
-  "./icons/monsters_card_games.svg"
+  "./icons/monsters_card_games.svg",
+  "./icons/rescue_teammate.svg"
 ];
 
 self.addEventListener("install", (event) => {
