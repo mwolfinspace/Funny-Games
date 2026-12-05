@@ -1,5 +1,5 @@
 // Generated service worker for the Fun Games hub.
-const CACHE_NAME = "fun-games-20261205-leap-slam-layout";
+const CACHE_NAME = "fun-games-20261205-leap-slam-2jump";
 const SHELL = [
   "./index.html",
   "./manifest.json",

@@ -1145,7 +1145,7 @@
       solvNo: '❌ Unsolvable',
       solvWarn: '⚠️ Needs ≥1 Red & Target',
       solvEst: (n) => `✅ Solvable (~${n} moves)`,
-      readyMsg1: 'Mode 1 (Hospital): Click a piece to leapfrog over an adjacent piece! Pieces NEVER disappear.',
+      readyMsg1: 'Mode 1 (Hospital): Leapfrog over 1 or 2 adjacent pieces (never 3)! Pieces NEVER disappear.',
       readyMsg2: 'Mode 2 (Center): Click a piece to slam-slide into another piece in the same row or column!',
       editMsg: 'Infinite Grid Unlocked! Click/drag dashed cells to expand or carve the map, place pieces, then click 🔒 to play.',
       selectedMsg: (lbl, n) => `Selected ${lbl}: ${n} valid move${n===1?'':'s'}. Click a pulsing ghost circle to move.`,
@@ -1203,7 +1203,7 @@
         <div class="help-card">
           <h3>🏥 Mode 1 — Hospital Rescue (Leapfrog Jump)</h3>
           <ul>
-            <li><b>How to Move:</b> Any piece (Red or Blue) jumps orthogonally (Up, Down, Left, Right) over ONE adjacent piece into the empty active cell immediately beyond it (distance = 2).</li>
+            <li><b>How to Move:</b> Any piece (Red or Blue) jumps orthogonally (Up, Down, Left, Right) over <b>ONE or TWO adjacent pieces</b> and lands on the empty active cell immediately beyond them (distance = 2 or 3). A run of <b>three or more</b> pieces in a row cannot be jumped.</li>
             <li><b>Goal:</b> Land any <b>Red piece (🔴)</b> on the <b>Hospital (🏥)</b> cell. The default hospital starts at <b>A1</b>.</li>
           </ul>
         </div>
@@ -1265,7 +1265,7 @@
       solvNo: '❌ Không có cách giải',
       solvWarn: '⚠️ Cần ≥1 quân Đỏ & Ô đích',
       solvEst: (n) => `✅ Giải được (~${n} bước)`,
-      readyMsg1: 'Chế độ 1 (Bệnh viện): Nhấp vào quân cờ để nhảy qua quân liền kề! Quân bị nhảy KHÔNG biến mất.',
+      readyMsg1: 'Chế độ 1 (Bệnh viện): Nhảy qua 1 hoặc 2 quân liền kề (không quá 3)! Quân bị nhảy KHÔNG biến mất.',
       readyMsg2: 'Chế độ 2 (Trung tâm): Nhấp vào quân cờ để trượt thẳng và dừng sát một quân khác cùng hàng/cột!',
       editMsg: 'Đã mở Lưới Vô Hạn! Nhấp/kéo các ô nét đứt để mở rộng hoặc thu gọn bản đồ, đặt quân rồi bấm 🔒 để chơi.',
       selectedMsg: (lbl, n) => `Đang chọn ${lbl}: có ${n} nước đi hợp lệ. Nhấp vào vòng tròn mờ để đi.`,
@@ -1323,7 +1323,7 @@
         <div class="help-card">
           <h3>🏥 Chế độ 1 — Giải cứu về Bệnh viện (Nhảy cóc)</h3>
           <ul>
-            <li><b>Cách đi:</b> Mọi quân (Đỏ hoặc Xanh) nhảy ngang hoặc dọc qua 1 quân đứng liền kề để đáp xuống ô trống ngay phía sau (khoảng cách = 2).</li>
+            <li><b>Cách đi:</b> Mọi quân (Đỏ hoặc Xanh) nhảy ngang hoặc dọc qua <b>1 hoặc 2 quân đứng liền kề</b> để đáp xuống ô trống ngay phía sau (khoảng cách = 2 hoặc 3). Không được nhảy qua <b>3 quân trở lên</b> liền nhau.</li>
             <li><b>Chiến thắng:</b> Đưa bất kỳ <b>quân Đỏ (🔴)</b> nào đáp xuống ô <b>Bệnh viện (🏥)</b>. Bệnh viện mặc định bắt đầu ở ô <b>A1</b>.</li>
           </ul>
         </div>
@@ -1858,15 +1858,30 @@
     if (mode === 1) {
       for (let i = 0; i < K; i++) {
         const { x, y } = cellList[i];
+        const fromBit = 1n << BigInt(i);
         for (const [dx, dy] of DIRS) {
-          const oi = idxMap.get(keyOf(x + dx, y + dy));
-          const ti = idxMap.get(keyOf(x + 2 * dx, y + 2 * dy));
-          if (oi !== undefined && ti !== undefined) {
+          const oi1 = idxMap.get(keyOf(x + dx, y + dy));
+          const oi2 = idxMap.get(keyOf(x + 2 * dx, y + 2 * dy));
+          const oi3 = idxMap.get(keyOf(x + 3 * dx, y + 3 * dy));
+
+          // Leap over ONE adjacent piece, landing on the next active cell.
+          if (oi1 !== undefined && oi2 !== undefined) {
             jumpTriples.push({
-              from: i, over: oi, to: ti,
-              fromBit: 1n << BigInt(i),
-              overBit: 1n << BigInt(oi),
-              toBit: 1n << BigInt(ti)
+              from: i, to: oi2,
+              fromBit,
+              overMask: 1n << BigInt(oi1),
+              toBit: 1n << BigInt(oi2)
+            });
+          }
+
+          // Leap over TWO adjacent pieces, landing right after the second.
+          // A run of three or more pieces is intentionally NOT jumpable.
+          if (oi1 !== undefined && oi2 !== undefined && oi3 !== undefined) {
+            jumpTriples.push({
+              from: i, to: oi3,
+              fromBit,
+              overMask: (1n << BigInt(oi1)) | (1n << BigInt(oi2)),
+              toBit: 1n << BigInt(oi3)
             });
           }
         }
@@ -1903,7 +1918,7 @@
 
       if (mode === 1) {
         for (const t of jumpTriples) {
-          if ((occ & t.fromBit) && (occ & t.overBit) && !(occ & t.toBit)) {
+          if ((occ & t.fromBit) && ((occ & t.overMask) === t.overMask) && !(occ & t.toBit)) {
             let nr = r, nb = b;
             if (r & t.fromBit) {
               nr = (r ^ t.fromBit) | t.toBit;
@@ -2034,12 +2049,17 @@
         for (let pi = 0; pi < pieces.length; pi++) {
           const p = pieces[pi];
           if (state.mode === 1) {
-            // Leapfrog jump is self-inverse!
+            // Leapfrog jump is self-inverse for both 1-piece and 2-piece leaps!
             for (const [dx, dy] of DIRS) {
-              const ok = keyOf(p.x + dx, p.y + dy);
-              const tk = keyOf(p.x + 2 * dx, p.y + 2 * dy);
-              if (cells.has(tk) && occSet.has(ok) && !occSet.has(tk)) {
+              const ok1 = keyOf(p.x + dx, p.y + dy);
+              const tk1 = keyOf(p.x + 2 * dx, p.y + 2 * dy);
+              if (cells.has(tk1) && occSet.has(ok1) && !occSet.has(tk1)) {
                 candidates.push({ pi, toX: p.x + 2 * dx, toY: p.y + 2 * dy });
+              }
+              // Reverse of a two-piece leap: both jumped cells occupied.
+              const tk2 = keyOf(p.x + 3 * dx, p.y + 3 * dy);
+              if (cells.has(tk2) && occSet.has(ok1) && occSet.has(tk1) && !occSet.has(tk2)) {
+                candidates.push({ pi, toX: p.x + 3 * dx, toY: p.y + 3 * dy });
               }
             }
           } else {
@@ -2188,18 +2208,30 @@
     const moves = [];
     if (state.mode === 1) {
       for (const [dx, dy] of DIRS) {
-        const ox = piece.x + dx, oy = piece.y + dy;
-        const tx = piece.x + 2 * dx, ty = piece.y + 2 * dy;
-        if (!state.activeCells.has(keyOf(tx, ty))) continue;
-        if (getPieceAt(ox, oy) && !getPieceAt(tx, ty)) {
-          moves.push({
-            pieceId: piece.id,
-            color: piece.color,
-            from: { x: piece.x, y: piece.y },
-            to: { x: tx, y: ty },
-            dir: { x: dx, y: dy }
-          });
+        // Count the consecutive occupied cells directly ahead. A valid leap
+        // clears exactly 1 or 2 pieces and lands on the next empty active cell.
+        // Three or more pieces in a row can never be jumped.
+        let over = 0;
+        while (over < 2) {
+          const nx = piece.x + (over + 1) * dx;
+          const ny = piece.y + (over + 1) * dy;
+          if (!state.activeCells.has(keyOf(nx, ny)) || !getPieceAt(nx, ny)) break;
+          over++;
         }
+        if (over === 0) continue;
+
+        const tx = piece.x + (over + 1) * dx;
+        const ty = piece.y + (over + 1) * dy;
+        if (!state.activeCells.has(keyOf(tx, ty)) || getPieceAt(tx, ty)) continue;
+
+        moves.push({
+          pieceId: piece.id,
+          color: piece.color,
+          from: { x: piece.x, y: piece.y },
+          to: { x: tx, y: ty },
+          dir: { x: dx, y: dy },
+          jumpOver: over
+        });
       }
     } else {
       for (const [dx, dy] of DIRS) {
