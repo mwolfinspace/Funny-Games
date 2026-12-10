@@ -1678,6 +1678,91 @@
       cursor: pointer;
     }
 
+    /* Alphabet strip controls: one toggle per letter, plus bulk show/hide. */
+    .strip-export-section {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      background: var(--bg-inset);
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1.5px solid var(--border-panel);
+    }
+
+    .strip-controls {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-top: 8px;
+      border-top: 1.5px dashed var(--border-panel);
+    }
+
+    .strip-controls[hidden] {
+      display: none !important;
+    }
+
+    .strip-letter-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .strip-letter-head > span {
+      font-size: 0.68rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-secondary);
+    }
+
+    .strip-bulk-actions {
+      display: flex;
+      gap: 6px;
+    }
+
+    .strip-bulk-actions .tag-action-btn {
+      padding: 3px 8px;
+      font-size: 0.66rem;
+    }
+
+    .strip-letter-grid {
+      display: grid;
+      grid-template-columns: repeat(13, minmax(0, 1fr));
+      gap: 4px;
+    }
+
+    .strip-letter-btn {
+      padding: 5px 0;
+      border: 1.5px solid var(--border-strong);
+      border-radius: 6px;
+      background: var(--bg-panel-elevated);
+      color: var(--text-primary);
+      font-family: 'JetBrains Mono', Consolas, monospace;
+      font-weight: 800;
+      font-size: 0.7rem;
+      line-height: 1;
+      cursor: pointer;
+      transition: opacity 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .strip-letter-btn:hover {
+      border-color: var(--brass-mid);
+    }
+
+    .strip-letter-btn.is-hidden {
+      opacity: 0.32;
+      border-style: dashed;
+      text-decoration: line-through;
+      background: transparent;
+    }
+
+    .strip-hint {
+      font-size: 0.66rem;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
     .modal-alert {
       padding: 8px 12px;
       border-radius: 10px;
@@ -2251,6 +2336,34 @@
               <span style="font-size: 0.65rem; color: var(--text-muted);">Used when wrapping is on</span>
             </label>
             <input id="exp-wrap-cols" class="form-input" type="number" min="4" max="120" value="12" />
+          </div>
+
+          <div class="strip-export-section">
+            <label class="toggle-row">
+              <span>Include alphabet strip (student helper)</span>
+              <input id="exp-toggle-strip" type="checkbox" />
+            </label>
+
+            <div id="exp-strip-controls" class="strip-controls" hidden>
+              <div class="form-group">
+                <label class="form-label" for="exp-strip-case">Strip Letter Case</label>
+                <select id="exp-strip-case" class="form-select">
+                  <option value="upper">UPPERCASE · A B C …</option>
+                  <option value="lower">lowercase · a b c …</option>
+                </select>
+              </div>
+
+              <div class="strip-letter-head">
+                <span>Letters to show</span>
+                <div class="strip-bulk-actions">
+                  <button id="btn-strip-show-all" class="tag-action-btn" type="button">Show all</button>
+                  <button id="btn-strip-hide-all" class="tag-action-btn" type="button">Hide all</button>
+                </div>
+              </div>
+
+              <div id="exp-strip-letters" class="strip-letter-grid" role="group" aria-label="Toggle alphabet strip letters"></div>
+              <div class="strip-hint">Hidden cells stay blank so students can write the missing letters.</div>
+            </div>
           </div>
 
           <div class="modal-actions-row">
@@ -3000,6 +3113,12 @@
         expToggleKey: document.getElementById('exp-toggle-key'),
         expToggleWrap: document.getElementById('exp-toggle-wrap'),
         expWrapCols: document.getElementById('exp-wrap-cols'),
+        expToggleStrip: document.getElementById('exp-toggle-strip'),
+        expStripControls: document.getElementById('exp-strip-controls'),
+        expStripCaseSelect: document.getElementById('exp-strip-case'),
+        expStripLetters: document.getElementById('exp-strip-letters'),
+        btnStripShowAll: document.getElementById('btn-strip-show-all'),
+        btnStripHideAll: document.getElementById('btn-strip-hide-all'),
         btnDownloadSvg: document.getElementById('btn-download-svg'),
         btnPrintSvg: document.getElementById('btn-print-svg'),
         btnCopySvg: document.getElementById('btn-copy-svg'),
@@ -4109,6 +4228,15 @@
         const displayCipher = cipher || encryptText(plain || 'CAT', shift);
         const displayPlain = plain || decryptText(displayCipher, shift);
 
+        // Optional alphabet strip for students: every cell can be left blank so
+        // they write the letter themselves, and the strip can use either case.
+        const showStrip = Boolean(opts.showStrip);
+        const stripCase = String(opts.stripCase || 'upper').toLowerCase() === 'lower' ? 'lower' : 'upper';
+        const stripHiddenSource = Array.isArray(opts.stripHidden)
+          ? opts.stripHidden
+          : Array.from(String(opts.stripHidden || ''));
+        const stripHidden = new Set(stripHiddenSource.map((ch) => String(ch).toUpperCase()));
+
         // By default the whole code stays on ONE row, so long codes survive in a
         // single SVG without being split. Wrapping is opt-in and the column count
         // is adjustable in the export studio.
@@ -4145,10 +4273,23 @@
         const lineGapY = 24;
 
         const slotsAreaW = maxLineChars * slotW + Math.max(0, maxLineChars - 1) * slotGap;
-        const svgW = Math.max(460, padX * 2 + leftBadgeW + conduitW + slotsAreaW);
+        const stripCellW = 34;
+        const stripCellH = 40;
+        const stripCellGap = 4;
+        const stripW = ALPHABET.length * stripCellW + (ALPHABET.length - 1) * stripCellGap;
+        const stripTopGap = 18;
+        const stripLabelH = 22;
+        const stripBottomPad = 20;
+        const svgW = Math.max(
+          showStrip ? stripW + padX * 2 : 460,
+          padX * 2 + leftBadgeW + conduitW + slotsAreaW
+        );
         const contentH = lines.length * rowPairH + Math.max(0, lines.length - 1) * lineGapY;
+        const contentBottom = headerH + bodyTopPad + contentH;
         // Center the row block + key badge inside the sheet area BELOW the label band.
-        const svgH = headerH + 2 * bodyTopPad + contentH + 4;
+        const svgH = showStrip
+          ? contentBottom + stripTopGap + stripLabelH + stripCellH + stripBottomPad
+          : contentBottom + bodyTopPad + 4;
 
         /* Every color below is paired with its own surface for WCAG AA-level contrast. */
         const palettes = {
@@ -4257,6 +4398,40 @@
           }
         });
 
+        let stripSvg = '';
+        if (showStrip) {
+          const stripX = (svgW - stripW) / 2;
+          const labelY = contentBottom + stripTopGap + 14;
+          const cellsY = contentBottom + stripTopGap + stripLabelH;
+          const hiddenCount = stripHidden.size;
+          const stripTitle = hiddenCount > 0
+            ? 'ALPHABET STRIP · FILL IN THE BLANK CELLS'
+            : 'ALPHABET STRIP · LETTER REFERENCE';
+          const caseLabel = stripCase === 'lower' ? 'LOWERCASE' : 'UPPERCASE';
+
+          stripSvg += `
+            <text x="${padX}" y="${labelY}" font-family="Plus Jakarta Sans, Arial, sans-serif" font-weight="800" font-size="12" letter-spacing="1" fill="${p.plateText}">${stripTitle}</text>
+            <text x="${svgW - padX}" y="${labelY}" text-anchor="end" font-family="JetBrains Mono, Consolas, monospace" font-weight="800" font-size="10" fill="${p.plateText}" opacity="0.72">${caseLabel}</text>`;
+
+          for (let i = 0; i < ALPHABET.length; i++) {
+            const letter = ALPHABET[i];
+            const isHidden = stripHidden.has(letter);
+            const x = stripX + i * (stripCellW + stripCellGap);
+            const shownLetter = stripCase === 'lower' ? letter.toLowerCase() : letter;
+
+            stripSvg += `
+              <rect x="${x.toFixed(2)}" y="${cellsY.toFixed(2)}" width="${stripCellW}" height="${stripCellH}" rx="6" fill="${isHidden ? p.answer : p.plate}" stroke="${p.plateStroke}" stroke-width="${isHidden ? 1.5 : 2}"${isHidden ? ' stroke-dasharray="4 3"' : ''} />`;
+            if (isHidden) {
+              // Faint writing baseline so students know where the letter goes.
+              stripSvg += `
+              <line x1="${(x + 8).toFixed(2)}" y1="${(cellsY + stripCellH - 11).toFixed(2)}" x2="${(x + stripCellW - 8).toFixed(2)}" y2="${(cellsY + stripCellH - 11).toFixed(2)}" stroke="${p.plateStroke}" stroke-width="1" opacity="0.35" stroke-dasharray="2 2" />`;
+            } else {
+              stripSvg += `
+              <text x="${(x + stripCellW / 2).toFixed(2)}" y="${(cellsY + stripCellH / 2 + 7).toFixed(2)}" text-anchor="middle" font-family="JetBrains Mono, Consolas, monospace" font-weight="800" font-size="20" fill="${p.plateText}">${shownLetter}</text>`;
+            }
+          }
+        }
+
         const hFill = p.header;
         const hText = p.headerText;
         const bStroke = p.sheetBorder;
@@ -4280,6 +4455,7 @@ ${webFontStyle}  <!-- Printable sheet -->
   <text x="${svgW - padX}" y="${headerH / 2 + 6}" text-anchor="end" font-family="JetBrains Mono, Consolas, monospace" font-weight="800" font-size="11" fill="${hText}" opacity="0.92">CAESAR WHEEL CIPHER</text>
 
   ${bodySvg}
+  ${stripSvg}
 </svg>`;
       }
 
@@ -4765,6 +4941,46 @@ ${body}
         });
       }
 
+      const exportStripHidden = new Set();
+
+      function syncExportStripUI() {
+        const stripOn = dom.expToggleStrip.checked;
+        dom.expStripControls.hidden = !stripOn;
+        const lowerCase = dom.expStripCaseSelect.value === 'lower';
+
+        dom.expStripLetters.querySelectorAll('.strip-letter-btn').forEach((btn) => {
+          const letter = btn.dataset.letter;
+          const hidden = exportStripHidden.has(letter);
+          btn.classList.toggle('is-hidden', hidden);
+          btn.setAttribute('aria-pressed', hidden ? 'false' : 'true');
+          btn.textContent = lowerCase ? letter.toLowerCase() : letter;
+          btn.title = hidden ? `Show ${letter}` : `Hide ${letter}`;
+        });
+      }
+
+      function buildExportStripLetterToggles() {
+        dom.expStripLetters.innerHTML = '';
+        for (const letter of ALPHABET) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'strip-letter-btn';
+          btn.dataset.letter = letter;
+          btn.textContent = letter;
+          btn.setAttribute('aria-pressed', 'true');
+          btn.title = `Hide ${letter}`;
+          btn.addEventListener('click', () => {
+            if (exportStripHidden.has(letter)) {
+              exportStripHidden.delete(letter);
+            } else {
+              exportStripHidden.add(letter);
+            }
+            syncExportStripUI();
+            refreshExportPreview();
+          });
+          dom.expStripLetters.appendChild(btn);
+        }
+      }
+
       function refreshExportPreview() {
         const svgMarkup = generatePrintableWorksheetSvg({
           title: dom.expTitleInput.value,
@@ -4776,7 +4992,10 @@ ${body}
           showPlain: dom.expTogglePlain.checked,
           showKey: dom.expToggleKey.checked,
           wrap: dom.expToggleWrap.checked,
-          wrapCols: dom.expWrapCols.value
+          wrapCols: dom.expWrapCols.value,
+          showStrip: dom.expToggleStrip.checked,
+          stripCase: dom.expStripCaseSelect.value,
+          stripHidden: Array.from(exportStripHidden)
         });
 
         const themeKey = dom.expSvgThemeSelect.value;
@@ -4808,12 +5027,18 @@ ${body}
         dom.expToggleKey.checked = false;
         dom.expToggleWrap.checked = false;
         dom.expWrapCols.value = '12';
+        // Sentence worksheets default to the helper strip; word/custom exports
+        // can switch it on manually.
+        dom.expToggleStrip.checked = puzzle.type === 'sentence';
+        syncExportStripUI();
 
         refreshExportPreview();
         dom.exportModal.classList.remove('hidden');
       }
 
       function initExportModalHandlers() {
+        buildExportStripLetterToggles();
+        syncExportStripUI();
         dom.btnCloseExport.addEventListener('click', () => {
           dom.exportModal.classList.add('hidden');
         });
@@ -4859,6 +5084,26 @@ ${body}
         ].forEach((el) => {
           el.addEventListener('input', refreshExportPreview);
           el.addEventListener('change', refreshExportPreview);
+        });
+
+        // Alphabet strip controls
+        dom.expToggleStrip.addEventListener('change', () => {
+          syncExportStripUI();
+          refreshExportPreview();
+        });
+        dom.expStripCaseSelect.addEventListener('change', () => {
+          syncExportStripUI();
+          refreshExportPreview();
+        });
+        dom.btnStripShowAll.addEventListener('click', () => {
+          exportStripHidden.clear();
+          syncExportStripUI();
+          refreshExportPreview();
+        });
+        dom.btnStripHideAll.addEventListener('click', () => {
+          ALPHABET.split('').forEach((letter) => exportStripHidden.add(letter));
+          syncExportStripUI();
+          refreshExportPreview();
         });
 
         // Download .SVG
