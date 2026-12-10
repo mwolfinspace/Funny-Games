@@ -1557,6 +1557,22 @@
       display: block;
     }
 
+    /* Long unwrapped worksheet codes keep their natural width and scroll
+       instead of shrinking into an unreadable strip. */
+    #export-svg-preview {
+      max-height: 68vh;
+      overflow: auto;
+      align-items: flex-start;
+      justify-content: flex-start;
+    }
+
+    #export-svg-preview.is-unwrapped svg {
+      width: auto;
+      max-width: none;
+      height: auto;
+      flex: 0 0 auto;
+    }
+
     .modal-controls-pane {
       padding: 12px 14px;
       overflow-y: auto;
@@ -2171,6 +2187,17 @@
               <span>Show Key Answer (Off = 🔑 = ___ blank)</span>
               <input id="exp-toggle-key" type="checkbox" />
             </label>
+            <label class="toggle-row">
+              <span>Allow line breaks (wrap long codes)</span>
+              <input id="exp-toggle-wrap" type="checkbox" />
+            </label>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="exp-wrap-cols">
+              <span>Break every (columns)</span>
+              <span style="font-size: 0.65rem; color: var(--text-muted);">Used when wrapping is on</span>
+            </label>
+            <input id="exp-wrap-cols" class="form-input" type="number" min="4" max="120" value="12" />
           </div>
 
           <div class="modal-actions-row">
@@ -2918,6 +2945,8 @@
         expToggleCipher: document.getElementById('exp-toggle-cipher'),
         expTogglePlain: document.getElementById('exp-toggle-plain'),
         expToggleKey: document.getElementById('exp-toggle-key'),
+        expToggleWrap: document.getElementById('exp-toggle-wrap'),
+        expWrapCols: document.getElementById('exp-wrap-cols'),
         btnDownloadSvg: document.getElementById('btn-download-svg'),
         btnPrintSvg: document.getElementById('btn-print-svg'),
         btnCopySvg: document.getElementById('btn-copy-svg'),
@@ -4027,40 +4056,27 @@
         const displayCipher = cipher || encryptText(plain || 'CAT', shift);
         const displayPlain = plain || decryptText(displayCipher, shift);
 
-        const MAX_COLS = 12;
+        // By default the whole code stays on ONE row, so long codes survive in a
+        // single SVG without being split. Wrapping is opt-in and the column count
+        // is adjustable in the export studio.
+        const wrapLines = opts.wrap === true || opts.wrap === 'true';
+        const MAX_COLS = Math.max(4, Math.min(120, Math.round(Number(opts.wrapCols) || 12)));
         const lines = [];
-        let currCipherLine = [];
-        let currPlainLine = [];
+        const cChars = Array.from(displayCipher);
+        const pChars = Array.from(displayPlain);
 
-        const cWords = displayCipher.split(' ');
-        const pWords = displayPlain.split(' ');
-
-        for (let w = 0; w < cWords.length; w++) {
-          const cw = Array.from(cWords[w]);
-          const pw = Array.from(pWords[w] || cWords[w]);
-
-          if (currCipherLine.length === 0) {
-            for (let idx = 0; idx < cw.length; idx += MAX_COLS) {
-              const cChunk = cw.slice(idx, idx + MAX_COLS);
-              const pChunk = pw.slice(idx, idx + MAX_COLS);
-              if (idx + MAX_COLS < cw.length) {
-                lines.push({ cipher: cChunk, plain: pChunk });
-              } else {
-                currCipherLine = cChunk;
-                currPlainLine = pChunk;
-              }
-            }
-          } else if (currCipherLine.length + 1 + cw.length <= MAX_COLS) {
-            currCipherLine = currCipherLine.concat([' '], cw);
-            currPlainLine = currPlainLine.concat([' '], pw);
-          } else {
-            lines.push({ cipher: currCipherLine, plain: currPlainLine });
-            currCipherLine = cw.slice(0, MAX_COLS);
-            currPlainLine = pw.slice(0, MAX_COLS);
+        if (wrapLines) {
+          for (let idx = 0; idx < cChars.length; idx += MAX_COLS) {
+            lines.push({
+              cipher: cChars.slice(idx, idx + MAX_COLS),
+              plain: pChars.slice(idx, idx + MAX_COLS)
+            });
           }
+        } else {
+          lines.push({ cipher: cChars, plain: pChars });
         }
-        if (currCipherLine.length > 0) {
-          lines.push({ cipher: currCipherLine, plain: currPlainLine });
+        if (lines.length === 0) {
+          lines.push({ cipher: [], plain: [] });
         }
 
         const maxLineChars = Math.max(...lines.map((l) => l.cipher.length), 3);
@@ -4705,7 +4721,9 @@ ${body}
           svgTheme: dom.expSvgThemeSelect.value,
           showCipher: dom.expToggleCipher.checked,
           showPlain: dom.expTogglePlain.checked,
-          showKey: dom.expToggleKey.checked
+          showKey: dom.expToggleKey.checked,
+          wrap: dom.expToggleWrap.checked,
+          wrapCols: dom.expWrapCols.value
         });
 
         const themeKey = dom.expSvgThemeSelect.value;
@@ -4715,6 +4733,8 @@ ${body}
           ? (isCyberSheet ? '#070c16' : '#1c1713')
           : (isCyberSheet ? '#f0fdff' : '#fffdf8');
 
+        dom.exportSvgPreview.classList.toggle('is-unwrapped', !dom.expToggleWrap.checked);
+        dom.expWrapCols.disabled = !dom.expToggleWrap.checked;
         dom.exportSvgPreview.innerHTML = svgMarkup;
         return svgMarkup;
       }
@@ -4733,6 +4753,8 @@ ${body}
         dom.expToggleCipher.checked = true;
         dom.expTogglePlain.checked = false;
         dom.expToggleKey.checked = false;
+        dom.expToggleWrap.checked = false;
+        dom.expWrapCols.value = '12';
 
         refreshExportPreview();
         dom.exportModal.classList.remove('hidden');
@@ -4778,7 +4800,9 @@ ${body}
           dom.expSvgThemeSelect,
           dom.expToggleCipher,
           dom.expTogglePlain,
-          dom.expToggleKey
+          dom.expToggleKey,
+          dom.expToggleWrap,
+          dom.expWrapCols
         ].forEach((el) => {
           el.addEventListener('input', refreshExportPreview);
           el.addEventListener('change', refreshExportPreview);
