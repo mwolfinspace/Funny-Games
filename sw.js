@@ -1,5 +1,5 @@
 // Generated service worker for the Fun Games hub.
-const CACHE_NAME = "fun-games-20261210-caesar-alphabet-strip";
+const CACHE_NAME = "fun-games-20261210-caesar-decoder-strips";
 const SHELL = [
   "./index.html",
   "./manifest.json",
