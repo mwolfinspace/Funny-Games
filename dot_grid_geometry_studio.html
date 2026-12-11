@@ -4171,20 +4171,43 @@
           parts.push(`  </g>`);
         }
 
-        // 6. Optional Pick's i & b Dot Highlights
-        const pickInfo = shapes.length === 1 ? computePickForPolygon(shapes[0].pts, mode) : null;
-        if (cfg.includePick && pickInfo && pickInfo.applicable) {
+        // 6. Optional Pick's i & b Dot Highlights (computed for every exported shape)
+        // Pick's Theorem applies to each simple polygon independently, so highlight all
+        // of them instead of requiring the user to isolate a single shape.
+        const pickEntries = (cfg.includePick || cfg.includeArea)
+          ? shapes.map(sh => ({ shape: sh, pick: computePickForPolygon(sh.pts, mode) }))
+          : [];
+        const applicablePicks = pickEntries.filter(e => e.pick.applicable);
+        if (cfg.includePick && applicablePicks.length > 0) {
           parts.push(`  <g id="picks-highlights">`);
           const hr = Math.max(5.2, cfg.dotSize * 1.35);
-          for (const pt of pickInfo.interiorDots) {
-            const wp = latticeToWorld(pt.q, pt.r, mode);
-            const tp = applyExportWorldTransform(wp.x, wp.y, cx, cy, cfg);
-            parts.push(`    <circle cx="${r2(tp.x)}" cy="${r2(tp.y)}" r="${r2(hr)}" fill="#16a34a" stroke="#ffffff" stroke-width="1.6" />`);
+          // A dot shared by several shapes is only drawn once. Boundary (red) wins
+          // over interior (green) so vertices never show up as interior dots.
+          const boundaryKeys = new Set();
+          for (const e of applicablePicks) {
+            for (const pt of e.pick.boundaryDots) boundaryKeys.add(dotKey(pt.q, pt.r));
           }
-          for (const pt of pickInfo.boundaryDots) {
-            const wp = latticeToWorld(pt.q, pt.r, mode);
-            const tp = applyExportWorldTransform(wp.x, wp.y, cx, cy, cfg);
-            parts.push(`    <circle cx="${r2(tp.x)}" cy="${r2(tp.y)}" r="${r2(hr)}" fill="#ef4444" stroke="#ffffff" stroke-width="1.6" />`);
+          const drawnBoundary = new Set();
+          for (const e of applicablePicks) {
+            for (const pt of e.pick.boundaryDots) {
+              const key = dotKey(pt.q, pt.r);
+              if (drawnBoundary.has(key)) continue;
+              drawnBoundary.add(key);
+              const wp = latticeToWorld(pt.q, pt.r, mode);
+              const tp = applyExportWorldTransform(wp.x, wp.y, cx, cy, cfg);
+              parts.push(`    <circle cx="${r2(tp.x)}" cy="${r2(tp.y)}" r="${r2(hr)}" fill="#ef4444" stroke="#ffffff" stroke-width="1.6" />`);
+            }
+          }
+          const drawnInterior = new Set();
+          for (const e of applicablePicks) {
+            for (const pt of e.pick.interiorDots) {
+              const key = dotKey(pt.q, pt.r);
+              if (boundaryKeys.has(key) || drawnInterior.has(key)) continue;
+              drawnInterior.add(key);
+              const wp = latticeToWorld(pt.q, pt.r, mode);
+              const tp = applyExportWorldTransform(wp.x, wp.y, cx, cy, cfg);
+              parts.push(`    <circle cx="${r2(tp.x)}" cy="${r2(tp.y)}" r="${r2(hr)}" fill="#16a34a" stroke="#ffffff" stroke-width="1.6" />`);
+            }
           }
           parts.push(`  </g>`);
         }
@@ -4193,11 +4216,21 @@
         const areaFooterY = footerLines === 2 ? vbY + vbH - 28 : vbY + vbH - 12;
         const seedFooterY = footerLines === 2 ? vbY + vbH - 8 : vbY + vbH - 12;
         if (showAreaLabel) {
+          const allPicksApplicable = pickEntries.length > 0 && applicablePicks.length === pickEntries.length;
           let label = "";
-          if (pickInfo && pickInfo.applicable) {
+          if (allPicksApplicable && pickEntries.length === 1) {
+            const pickInfo = pickEntries[0].pick;
             label = mode === "tri"
               ? `i=${pickInfo.i}, b=${pickInfo.b} | T = 2(${pickInfo.i})+${pickInfo.b}−2 = ${formatNumber(pickInfo.area)}`
               : `i=${pickInfo.i}, b=${pickInfo.b} | A = ${pickInfo.i}+${pickInfo.b}/2−1 = ${formatNumber(pickInfo.area)}`;
+          } else if (allPicksApplicable) {
+            const count = pickEntries.length;
+            const sumI = applicablePicks.reduce((acc, e) => acc + e.pick.i, 0);
+            const sumB = applicablePicks.reduce((acc, e) => acc + e.pick.b, 0);
+            const sumArea = applicablePicks.reduce((acc, e) => acc + e.pick.area, 0);
+            label = mode === "tri"
+              ? `Σi=${sumI}, Σb=${sumB} | ΣT = 2(${sumI})+${sumB}−2(${count}) = ${formatNumber(sumArea)}`
+              : `Σi=${sumI}, Σb=${sumB} | ΣA = ${sumI}+${sumB}/2−${count} = ${formatNumber(sumArea)}`;
           } else {
             const sumArea = shapes.reduce((acc, s) => acc + polygonAreaUnits(s.pts, mode), 0);
             label = `Area = ${formatNumber(sumArea)} ${mode === "tri" ? "△" : "sq"}`;
