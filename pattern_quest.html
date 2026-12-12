@@ -161,6 +161,18 @@
       box-shadow: 0 3px 0 #1D4ED8;
     }
 
+    .btn.active-preview {
+      background: linear-gradient(180deg, #8B5CF6 0%, #6D28D9 100%);
+      color: #FFFFFF;
+      border-color: #5B21B6;
+      box-shadow: 0 3px 0 #4C1D95;
+    }
+
+    #btn-studio-preview:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
     .btn.active-diff-easy {
       background: #DCFCE7;
       border-color: #22C55E;
@@ -1179,6 +1191,7 @@
             <button class="btn btn-icon" id="btn-studio-clear" onclick="studioClear()">
               <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="#EF4444" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
             </button>
+            <button class="btn btn-icon" id="btn-studio-preview" onclick="toggleStudioPreview()" disabled></button>
             <button class="btn btn-primary" id="btn-studio-play" onclick="studioStartPuzzle()" disabled></button>
           </div>
 
@@ -1332,6 +1345,8 @@
         studioClearTitle: 'Clear sequence',
         studioPlay: 'Create Puzzle',
         studioEdit: 'Edit Pattern',
+        studioPreviewShow: 'Show pattern preview',
+        studioPreviewHide: 'Hide pattern preview',
         studioNeedMore: (n) => `Pick ${n}/3+ cards`,
         studioCore2: (s, c) => `Core: Shape(${s}) • Color(${c})`,
         studioCore3: (s, sz, c) => `Core: Shape(${s}) • Size(${sz}) • Color(${c})`,
@@ -1416,6 +1431,8 @@
         studioClearTitle: 'Xóa hết chuỗi',
         studioPlay: 'Đặt câu đố',
         studioEdit: 'Sửa đề',
+        studioPreviewShow: 'Hiện xem trước quy luật',
+        studioPreviewHide: 'Ẩn xem trước quy luật',
         studioNeedMore: (n) => `Chọn ${n}/3+ thẻ`,
         studioCore2: (s, c) => `Lõi: Hình(${s}) • Màu(${c})`,
         studioCore3: (s, sz, c) => `Lõi: Hình(${s}) • Cỡ(${sz}) • Màu(${c})`,
@@ -1652,6 +1669,7 @@
       studio: {
         setMode: 1,
         isPlaying: false,
+        showPreview: false,
         inputCards: []
       }
     };
@@ -1969,6 +1987,7 @@
       else if (state.mode === 2) generateMode2Puzzle();
       else {
         state.studio.isPlaying = false;
+        state.studio.showPreview = false;
         state.studio.inputCards = [];
         buildStudioBank();
         computeStudioPrediction();
@@ -2000,6 +2019,7 @@
       if (state.studio.inputCards.length > 0) return;
       Sound.click();
       state.studio.setMode = setNum;
+      state.studio.showPreview = false;
       clearFilters(false);
       buildStudioBank();
       renderAll();
@@ -2017,6 +2037,7 @@
       if (state.studio.inputCards.length === 0) return;
       Sound.pop();
       state.studio.inputCards = [];
+      state.studio.showPreview = false;
       computeStudioPrediction();
       renderAll();
     }
@@ -2332,6 +2353,7 @@
 
         const count = state.studio.inputCards.length;
         document.getElementById('btn-studio-play').disabled = count < 3;
+        renderStudioPreviewButton();
 
         const info = document.getElementById('studio-core-info');
         if (count < 3) {
@@ -2356,6 +2378,25 @@
         jumpForm.style.display = 'inline-flex';
         jumpTarget.style.display = 'inline-flex';
       }
+    }
+
+    function renderStudioPreviewButton() {
+      const btn = document.getElementById('btn-studio-preview');
+      if (!btn) return;
+      const canPreview = state.mode === 3 && !state.studio.isPlaying && state.studio.inputCards.length >= 3;
+      const active = canPreview && state.studio.showPreview;
+      btn.disabled = !canPreview;
+      btn.classList.toggle('active-preview', active);
+      btn.innerHTML = active ? ICONS.eyeOff : ICONS.eye;
+      btn.title = active ? t('studioPreviewHide') : t('studioPreviewShow');
+    }
+
+    function toggleStudioPreview() {
+      if (state.studio.inputCards.length < 3) return;
+      Sound.click();
+      state.studio.showPreview = !state.studio.showPreview;
+      renderStudioPreviewButton();
+      renderCarousel();
     }
 
     function renderCarousel(justRevealedIdx = -1) {
@@ -2389,7 +2430,7 @@
         if (isStudioBuild) {
           if (i < inputLen) {
             cardEl.innerHTML = renderCardSVG(state.studio.inputCards[i]);
-          } else if (inputLen >= 3) {
+          } else if (inputLen >= 3 && state.studio.showPreview) {
             const predicted = getCardAt(i);
             cardEl.classList.add('preview-card');
             if (predicted) cardEl.innerHTML = renderCardSVG(predicted);
