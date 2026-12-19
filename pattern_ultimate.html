@@ -3325,6 +3325,8 @@ const COLORS_DARK = {
               type: s.type,
             }));
 
+            if (shouldAppend && gridState.origin) snapPuzzleToGrid(newShapes);
+
             // 5. APPLY TO BOARD
             if (window.isPuzzleLoading) {
               if (shouldAppend) {
@@ -6018,35 +6020,57 @@ const COLORS_DARK = {
         return Math.round(deg / step) * step;
       }
 
-      function snapPuzzleToGrid(shapes, gridStep = 1) {
-        if (!shapes || !shapes.length || !gridState.origin) return;
-
-        // Find anchor shape (first shape)
-        const anchor = shapes[0];
-        const origX = anchor.x;
-        const origY = anchor.y;
-
-        // Snap anchor to grid using the engine's snapToGrid
-        snapToGrid(anchor);
-
-        // Calculate the snap delta
-        const dx = anchor.x - origX;
-        const dy = anchor.y - origY;
-
-        // Apply same delta to ALL shapes (preserve relative geometry)
-        for (const s of shapes) {
-          if (s !== anchor) {
-            s.x += dx;
-            s.y += dy;
+      function snapPuzzleToGrid(shapes) {
+        if (!shapes || !shapes.length || gridState.type === "none") return;
+        const area = (s) => {
+          const p = SHAPES_DEF[s.type] || SHAPES_DEF.triangle;
+          let a = 0;
+          for (let i = 0; i < p.length; i++) {
+            const q = p[(i + 1) % p.length];
+            a += p[i][0] * q[1] - q[0] * p[i][1];
           }
-          // Quantize rotation
-          if (s.rotation !== undefined) {
-            s.rotation = Math.round(s.rotation / 15) * 15;
+          return Math.abs(a) / 2;
+        };
+        shapes.forEach((s) => (s.rotation = (((Math.round((s.rotation || 0) / 15) * 15) % 360) + 360) % 360));
+        const order = [...shapes].sort((a, b) => area(b) - area(a)); // big -> small
+        if (!gridState.origin) {
+          const v0 = worldVerts(order[0])[0];
+          gridState.origin = { x: v0.x, y: v0.y }; // no grid yet: biggest shape defines it
+        }
+        const g = gridBasis();
+        // One rigid move for the whole puzzle: the largest total area of pieces that sit exactly on the lattice
+        // wins (so big pieces lead, and a piece that can never fit this grid, e.g. a square on a triangle grid,
+        // can't hijack the placement). Every other piece just follows, so authored contacts are never disturbed.
+        let best = null;
+        for (const s of order)
+          for (const v of worldVerts(s)) {
+            const n = latticeNearest(v.x, v.y, g), dx = n.x - v.x, dy = n.y - v.y;
+            let on = 0, err = 0;
+            for (const o of order) {
+              let e = 0, fit = true;
+              for (const w of worldVerts(o)) {
+                const d = latticeNearest(w.x + dx, w.y + dy, g).d;
+                e += d; if (d > 0.05) fit = false;
+              }
+              if (fit) on += area(o);
+              err += area(o) * e;
+            }
+            if (!best || on > best.on + 1e-6 || (Math.abs(on - best.on) <= 1e-6 && err < best.err - 1e-6)) best = { on, err, dx, dy };
           }
+        shapes.forEach((s) => { s.x += best.dx; s.y += best.dy; });
+        // Big -> small tidy: pieces within 1.5px of the lattice (hand-placed drift) are pulled exactly onto it
+        for (const s of order) {
+          let fix = null, near = true;
+          for (const v of worldVerts(s)) {
+            const n = latticeNearest(v.x, v.y, g);
+            if (n.d > 1.5) { near = false; break; }
+            if (!fix) fix = { dx: n.x - v.x, dy: n.y - v.y };
+          }
+          if (near && fix) { s.x += fix.dx; s.y += fix.dy; }
         }
       }
 
-      // ═══════════════════════════════════════════════════════════
+            // ═══════════════════════════════════════════════════════════
       // End Helper Functions
       // ═══════════════════════════════════════════════════════════
 
@@ -8123,6 +8147,8 @@ window.saveUndo = function () {
           if (isFirstPuzzle && seedGridInfo) {
             gridState.type = seedGridInfo.type;
             gridState.alt = seedGridInfo.alt;
+            gridOpt.div = seedGridInfo.alt ? 2 : 1;
+            gridOpt.rot = 0;
             if (seedGridInfo.origin) {
               gridState.origin = seedGridInfo.origin;
             } else if (dominantType) {
@@ -8138,63 +8164,10 @@ window.saveUndo = function () {
           sh.y += targetY;
         });
 
-        // SNAP LOGIC: Handle grid-compatible puzzles properly
-        if (isFirstPuzzle) {
-          // First puzzle: snap all shapes and establish grid
-          snapPuzzleToGrid(shapes);
-        } else if (placeNextTo && gridsCompatible) {
-          // COMPATIBLE GRID: Snap to EXISTING grid without moving origin
-          const anchor =
-            shapes.find((s) => s.type === dominantType) || shapes[0];
-          const origX = anchor.x;
-          const origY = anchor.y;
-
-          // Snap anchor to existing grid (origin stays fixed!)
-          snapToGrid(anchor);
-
-          const snapDx = anchor.x - origX;
-          const snapDy = anchor.y - origY;
-
-          // Apply snap delta to ALL shapes to maintain relative geometry
-          shapes.forEach((sh) => {
-            if (sh !== anchor) {
-              sh.x += snapDx;
-              sh.y += snapDy;
-            }
-          });
-        } else if (placeNextTo && !gridsCompatible) {
-          // Non-compatible grids: create new grid origin
-          if (shapes.length > 0 && dominantType) {
-            const anchor =
-              shapes.find((s) => s.type === dominantType) || shapes[0];
-
-            // Set new grid type and origin based on this puzzle
-            if (dominantType === "square") {
-              gridState.type = "square";
-            } else {
-              gridState.type = "triangle";
-            }
-
-            // Move grid origin to this puzzle's anchor
-            setGridOrigin(anchor);
-
-            // Now snap the anchor (which sets the new origin)
-            const origX = anchor.x;
-            const origY = anchor.y;
-            snapToGrid(anchor);
-
-            const snapDx = anchor.x - origX;
-            const snapDy = anchor.y - origY;
-
-            // Apply to all shapes
-            shapes.forEach((sh) => {
-              if (sh !== anchor) {
-                sh.x += snapDx;
-                sh.y += snapDy;
-              }
-            });
-          }
-        }
+        // Different grid family (square vs triangle) -> follow the incoming puzzle's family
+        if (placeNextTo && !isFirstPuzzle && !gridsCompatible && dominantType)
+          gridState.type = dominantType === "square" ? "square" : "triangle";
+        snapPuzzleToGrid(shapes); // biggest pieces land on the lattice, all others follow
 
         if (clearFirst) {
           board.puzzleShapes = shapes;
