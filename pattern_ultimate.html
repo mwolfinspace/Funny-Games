@@ -2638,6 +2638,12 @@ const COLORS_DARK = {
         origin: null,
       };
 
+      var gridOpt = { div: 1, lines: false, rot: 0, den: 1 };
+      const SNAP_PRESETS = [
+        { label: "½", d: [1, 2] },
+        { label: "½⅓¼⅙", d: [1, 2, 3, 4, 6] },
+        { label: "+⅕⅛⅑", d: [1, 2, 3, 4, 5, 6, 8, 9] },
+      ];
       function snapCoordsToGrid(x, y) {
         if (x == null || y == null) return { x: x || 0, y: y || 0 };
         if (gridState.type === "none" || !gridState.origin) return { x, y };
@@ -4072,18 +4078,80 @@ const COLORS_DARK = {
         }
       }
 
-      function applyRotationSnap(sh) {
-        const snapStep =
-          sh.type === "rhombus" ||
-          sh.type === "narrow_rhombus" ||
-          sh.type === "square"
-            ? 15
-            : 30;
-        sh.rotation = Math.round(sh.rotation / snapStep) * snapStep;
+      function roundRot(sh) {
+        if (board.shapes.filter((s) => s._moving).length > 1) return;
+        sh.rotation = (((Math.round(sh.rotation / 15) * 15) % 360) + 360) % 360;
+      }
+      function applyRotationSnap(sh) {} // rotation is now rounded before moving
+
+      function edgeFracs(L) {
+        const m = new Map(),
+          gcd = (a, b) => (b ? gcd(b, a % b) : a);
+        for (const d of SNAP_PRESETS[gridOpt.den].d) {
+          if (d > 1 && (L * camera.zoom) / d < 8) continue; // keep stops >= 8px apart
+          for (let k = 0; k <= d; k++) {
+            const key = (k / d).toFixed(5);
+            if (!m.has(key)) m.set(key, { f: k / d, r: d / gcd(k, d) });
+          }
+        }
+        return [...m.values()];
       }
 
+      // Edge-first magnet: flush edges, then slide along the edge with fraction detents
       function snapV2V(sh) {
-        const VERTEX_MID_THRESH = 22;
+        const others = board.shapes.filter((s) => !s._moving && s.id !== sh.id);
+        const single = board.shapes.filter((s) => s._moving).length <= 1;
+        const R = S * 0.35, ANG = 15, D2R = Math.PI / 180;
+        const mv = worldVerts(sh), c = { x: sh.x, y: sh.y };
+        let best = null;
+        for (const o of others) {
+          const ov = worldVerts(o);
+          for (let j = 0; j < ov.length; j++) {
+            const f0 = ov[j], f1 = ov[(j + 1) % ov.length];
+            const L = Math.hypot(f1.x - f0.x, f1.y - f0.y);
+            const ux = (f1.x - f0.x) / L, uy = (f1.y - f0.y) / L, nx = -uy, ny = ux;
+            const fa = Math.atan2(uy, ux) / D2R;
+            const side = Math.sign((o.x - f0.x) * nx + (o.y - f0.y) * ny);
+            if ((c.x - f0.x) * nx * side + (c.y - f0.y) * ny * side > 0) continue; // must be outside
+            for (let i = 0; i < mv.length; i++) {
+              const e0 = mv[i], e1 = mv[(i + 1) % mv.length];
+              let d = ((((fa - Math.atan2(e1.y - e0.y, e1.x - e0.x) / D2R) % 180) + 180) % 180);
+              if (d > 90) d -= 180;
+              if (Math.abs(d) > ANG || (!single && Math.abs(d) > 0.5)) continue;
+              const cs = Math.cos(d * D2R), sn = Math.sin(d * D2R);
+              const rot = (p) => ({ x: c.x + (p.x - c.x) * cs - (p.y - c.y) * sn, y: c.y + (p.x - c.x) * sn + (p.y - c.y) * cs });
+              const a = rot(e0), b = rot(e1);
+              const dperp = ((a.x + b.x) / 2 - f0.x) * nx + ((a.y + b.y) / 2 - f0.y) * ny;
+              const ta = (a.x - f0.x) * ux + (a.y - f0.y) * uy, tb = (b.x - f0.x) * ux + (b.y - f0.y) * uy;
+              const ov2 = Math.min(Math.max(ta, tb), L) - Math.max(Math.min(ta, tb), 0);
+              if (Math.abs(dperp) > R || ov2 < 0.15 * L) continue;
+              const score = Math.abs(dperp) / R + Math.abs(d) / ANG / 2;
+              if (!best || score < best.score)
+                best = { score, d, dperp, nx, ny, ux, uy, L, ta, tb, Lm: Math.hypot(e1.x - e0.x, e1.y - e0.y) };
+            }
+          }
+        }
+        if (best) {
+          sh.rotation = (((sh.rotation + best.d) % 360) + 360) % 360;
+          sh.x -= best.dperp * best.nx;
+          sh.y -= best.dperp * best.ny;
+          const Ff = edgeFracs(best.L), Fm = edgeFracs(best.Lm);
+          let bd = null, bs = 1;
+          for (const p of Fm) {
+            const pos = best.ta + p.f * (best.tb - best.ta);
+            for (const q of Ff) {
+              const delta = q.f * best.L - pos;
+              const tol = 12 / Math.max(camera.zoom, 0.5) / Math.sqrt(Math.max(p.r, q.r));
+              if (Math.abs(delta) / tol < bs) { bs = Math.abs(delta) / tol; bd = delta; }
+            }
+          }
+          if (bd !== null) { sh.x += bd * best.ux; sh.y += bd * best.uy; }
+          return "edge";
+        }
+        return snapVertexOnly(sh);
+      }
+
+      function snapVertexOnly(sh) {const VERTEX_MID_THRESH = 22;
         const VERTEX_VERTEX_THRESH = 16;
 
         const draggingIds = new Set();
@@ -4327,62 +4395,40 @@ const COLORS_DARK = {
         return null;
       }
 
+      function gridBasis() {
+        const sp = S / gridOpt.div, th = (gridOpt.rot * Math.PI) / 180, c = Math.cos(th), s = Math.sin(th);
+        const tri = gridState.type !== "square";
+        const bx = tri ? sp / 2 : 0, by = tri ? (sp * SQ3) / 2 : sp;
+        return { sp, tri, o: gridState.origin || { x: 0, y: 0 }, ax: sp * c, ay: sp * s, bx: bx * c - by * s, by: bx * s + by * c };
+      }
+      function latticeNearest(x, y, g) {
+        const det = g.ax * g.by - g.ay * g.bx, dx = x - g.o.x, dy = y - g.o.y;
+        const i0 = (g.by * dx - g.bx * dy) / det, j0 = (g.ax * dy - g.ay * dx) / det;
+        let best = null, bd = Infinity;
+        for (let di = -1; di <= 1; di++)
+          for (let dj = -1; dj <= 1; dj++) {
+            const i = Math.round(i0) + di, j = Math.round(j0) + dj;
+            const px = g.o.x + i * g.ax + j * g.bx, py = g.o.y + i * g.ay + j * g.by, d = Math.hypot(x - px, y - py);
+            if (d < bd) { bd = d; best = { x: px, y: py, d }; }
+          }
+        return best;
+      }
+
       function snapToGrid(sh) {
         if (gridState.type === "none" || !SNAP_ENABLED) return false;
         if (!gridState.origin) setGridOrigin(sh);
         if (!gridState.origin) return false;
-
-        const { x: ox, y: oy } = gridState.origin;
-
-        const currentS = gridState.alt ? S / 2 : S;
-        const isNarrow = sh.type === "narrow_rhombus";
-        const THRESH = isNarrow ? currentS * 0.35 : currentS * 0.65;
-
-        let bestD = Infinity,
-          bestDx = 0,
-          bestDy = 0;
-
+        roundRot(sh);
+        const g = gridBasis(), thr = Math.min(14, g.sp * 0.3); // < covering radius: free zone stays
+        let best = null;
         for (const v of worldVerts(sh)) {
-          let gv;
-          if (gridState.type === "triangle") {
-            gv = nearestTriVtx(v.x, v.y, ox, oy, currentS);
-          } else if (gridState.type === "square") {
-            gv = {
-              x: ox + Math.round((v.x - ox) / currentS) * currentS,
-              y: oy + Math.round((v.y - oy) / currentS) * currentS,
-            };
-          } else {
-            const g1 = nearestTriVtx(v.x, v.y, ox, oy, currentS),
-              g2 = nearestRotTriVtx(v.x, v.y, ox, oy, currentS);
-            gv =
-              Math.hypot(v.x - g1.x, v.y - g1.y) <=
-              Math.hypot(v.x - g2.x, v.y - g2.y)
-                ? g1
-                : g2;
-          }
-
-          const d = Math.hypot(v.x - gv.x, v.y - gv.y);
-          if (d < bestD) {
-            bestD = d;
-            bestDx = gv.x - v.x;
-            bestDy = gv.y - v.y;
-          }
+          const n = latticeNearest(v.x, v.y, g);
+          if (n.d < thr && (!best || n.d < best.d)) best = { d: n.d, dx: n.x - v.x, dy: n.y - v.y };
         }
-
-        if (bestD < THRESH) {
-          sh.x += bestDx;
-          sh.y += bestDy;
-          // 15° snap for supported shapes, 30° for others
-          const snapStep =
-            sh.type === "rhombus" ||
-            sh.type === "narrow_rhombus" ||
-            sh.type === "square"
-              ? 15
-              : 30;
-          sh.rotation = Math.round(sh.rotation / snapStep) * snapStep;
-          return true;
-        }
-        return false;
+        if (!best) return false;
+        sh.x += best.dx;
+        sh.y += best.dy;
+        return true;
       }
 
       // ══════════════════════════════════════════════════════════
@@ -4405,8 +4451,41 @@ const COLORS_DARK = {
       }
       function toggleAltGrid() {
         if (gridState.type === "none") return;
-        gridState.alt = !gridState.alt;
+        const D = [1, 2, 3, 4, 6];
+        gridOpt.div = D[(D.indexOf(gridOpt.div) + 1) % D.length];
+        gridState.alt = gridOpt.div > 1; // keeps old seeds readable
         updateGridUI();
+      }
+      function ensureGridBtns() {
+        const alt = document.getElementById("altGridBtn");
+        if (!alt || document.getElementById("gridLinesBtn")) return;
+        let ref = alt;
+        const mk = (id, title, fn) => {
+          const b = document.createElement("button");
+          b.id = id; b.title = title;
+          b.className = alt.className.replace(/\b(active|dim)\b/g, "").trim();
+          b.onclick = () => { if (gridState.type !== "none" || id === "snapDenBtn") { fn(); updateGridUI(); } };
+          ref.parentNode.insertBefore(b, ref.nextSibling); ref = b;
+        };
+        mk("gridLinesBtn", "Dots only / dots + connecting lines", () => (gridOpt.lines = !gridOpt.lines));
+        mk("gridRotBtn", "Rotate the grid in 15° steps", () => (gridOpt.rot = (gridOpt.rot + 15) % (gridState.type === "square" ? 90 : 60)));
+        mk("snapDenBtn", "Edge snap stops between shapes", () => (gridOpt.den = (gridOpt.den + 1) % SNAP_PRESETS.length));
+      }
+      function updateGridExtraUI() {
+        if (!gridOpt) return;
+        ensureGridBtns();
+        const on = gridState.type !== "none";
+        const set = (id, txt, act) => {
+          const b = document.getElementById(id);
+          if (!b) return;
+          b.textContent = txt;
+          b.classList.toggle("active", act && on);
+          b.classList.toggle("dim", !on && id !== "snapDenBtn");
+        };
+        set("altGridBtn", "÷" + gridOpt.div, gridOpt.div > 1);
+        set("gridLinesBtn", gridOpt.lines ? "Dots+Lines" : "Dots", gridOpt.lines);
+        set("gridRotBtn", "↻" + gridOpt.rot + "°", gridOpt.rot !== 0);
+        set("snapDenBtn", "Edge " + SNAP_PRESETS[gridOpt.den].label, true);
       }
       function updateGridUI() {
         const active = gridState.type !== "none",
@@ -4442,6 +4521,7 @@ const COLORS_DARK = {
           badge.textContent = `${gInfo.badge} · ${layerLabel[gridState.layer]}${gridState.alt ? " + Sub" : ""}`;
           badge.classList.add("show");
         } else badge.classList.remove("show");
+        updateGridExtraUI();
       }
 
       // ══════════════════════════════════════════════════════════
@@ -4495,7 +4575,7 @@ const COLORS_DARK = {
           }
         }
 
-        if (only15DegShapes) {
+        if (true) {
           actualDeg = deg > 0 ? 15 : -15;
         }
 
@@ -4931,72 +5011,42 @@ const COLORS_DARK = {
       }
 
       function drawGrid() {
-        if (
-          gridState.type === "none" ||
-          gridState.layer === "hidden" ||
-          camera.zoom < 0.06
-        )
-          return;
-
-        const ox = gridState.origin ? gridState.origin.x : 0;
-        const oy = gridState.origin ? gridState.origin.y : 0;
-        const bounds = worldBounds(3);
-        const isOverlay = gridState.layer === "overlay";
-
-        const mainAlpha = isOverlay ? 0.42 : 0.28;
-        const subAlpha = isOverlay ? 0.18 : 0.12;
-        const baseW = window.exportGridThickness || 1;
-        const mainW = (1.25 * baseW) / camera.zoom;
-        const subW = (0.7 * baseW) / camera.zoom;
-
+        if (gridState.type === "none" || gridState.layer === "hidden" || camera.zoom < 0.06) return;
+        const g = gridBasis(), z = camera.zoom, b = worldBounds(1), ov = gridState.layer === "overlay";
+        const det = g.ax * g.by - g.ay * g.bx;
+        let i0 = 1e9, i1 = -1e9, j0 = 1e9, j1 = -1e9;
+        for (const [x, y] of [[b.L, b.T], [b.R, b.T], [b.R, b.B], [b.L, b.B]]) {
+          const dx = x - g.o.x, dy = y - g.o.y;
+          const i = (g.by * dx - g.bx * dy) / det, j = (g.ax * dy - g.ay * dx) / det;
+          i0 = Math.min(i0, Math.floor(i)); i1 = Math.max(i1, Math.ceil(i));
+          j0 = Math.min(j0, Math.floor(j)); j1 = Math.max(j1, Math.ceil(j));
+        }
+        if ((i1 - i0 + 1) * (j1 - j0 + 1) > 40000) return;
+        const P = (i, j) => [g.o.x + i * g.ax + j * g.bx, g.o.y + i * g.ay + j * g.by];
+        const baseW = window.exportGridThickness || 1, div = gridOpt.div;
         ctx.save();
-        if (gridState.type === "triangle") {
-          if (gridState.alt) {
-            ctx.beginPath();
-            addParallelLines(ox, oy, 0, TH / 2, bounds);
-            addParallelLines(ox, oy, 60, TH / 2, bounds);
-            addParallelLines(ox, oy, 120, TH / 2, bounds);
-            ctx.strokeStyle = `rgba(55,110,220,${subAlpha})`;
-            ctx.lineWidth = subW;
-            ctx.stroke();
-          }
+        if (gridOpt.lines) {
           ctx.beginPath();
-          addParallelLines(ox, oy, 0, TH, bounds);
-          addParallelLines(ox, oy, 60, TH, bounds);
-          addParallelLines(ox, oy, 120, TH, bounds);
-          ctx.strokeStyle = `rgba(55,110,220,${mainAlpha})`;
-          ctx.lineWidth = mainW;
+          for (let i = i0; i <= i1; i++) { ctx.moveTo(...P(i, j0)); ctx.lineTo(...P(i, j1)); }
+          for (let j = j0; j <= j1; j++) { ctx.moveTo(...P(i0, j)); ctx.lineTo(...P(i1, j)); }
+          if (g.tri) for (let k = i0 + j0; k <= i1 + j1; k++) { ctx.moveTo(...P(i0, k - i0)); ctx.lineTo(...P(i1, k - i1)); }
+          ctx.strokeStyle = `rgba(55,110,220,${ov ? 0.32 : 0.2})`;
+          ctx.lineWidth = (0.9 * baseW) / z;
           ctx.stroke();
-        } else if (gridState.type === "square") {
-          if (gridState.alt) {
+        }
+        if (g.sp * z >= 5) {
+          for (const major of [false, true]) {
             ctx.beginPath();
-            addParallelLines(ox, oy, 0, S / 2, bounds);
-            addParallelLines(ox, oy, 90, S / 2, bounds);
-            ctx.strokeStyle = `rgba(55,110,220,${subAlpha})`;
-            ctx.lineWidth = subW;
-            ctx.stroke();
+            for (let i = i0; i <= i1; i++)
+              for (let j = j0; j <= j1; j++) {
+                if ((((i % div) + div) % div === 0 && (((j % div) + div) % div) === 0) !== major) continue;
+                const [x, y] = P(i, j);
+                ctx.moveTo(x + (major ? 2.4 : 1.5) / z, y);
+                ctx.arc(x, y, (major ? 2.4 : 1.5) / z, 0, 6.2832);
+              }
+            ctx.fillStyle = `rgba(55,110,220,${ov ? 0.75 : 0.55})`;
+            ctx.fill();
           }
-          ctx.beginPath();
-          addParallelLines(ox, oy, 0, S, bounds);
-          addParallelLines(ox, oy, 90, S, bounds);
-          ctx.strokeStyle = `rgba(55,110,220,${mainAlpha})`;
-          ctx.lineWidth = mainW;
-          ctx.stroke();
-        } else {
-          if (gridState.alt) {
-            ctx.beginPath();
-            for (const a of [0, 30, 60, 90, 120, 150])
-              addParallelLines(ox, oy, a, TH / 2, bounds);
-            ctx.strokeStyle = `rgba(55,110,220,${subAlpha})`;
-            ctx.lineWidth = subW;
-            ctx.stroke();
-          }
-          ctx.beginPath();
-          for (const a of [0, 30, 60, 90, 120, 150])
-            addParallelLines(ox, oy, a, TH, bounds);
-          ctx.strokeStyle = `rgba(55,110,220,${mainAlpha})`;
-          ctx.lineWidth = mainW;
-          ctx.stroke();
         }
         ctx.restore();
       }
@@ -5386,6 +5436,7 @@ const COLORS_DARK = {
               const px = lead.x,
                 py = lead.y;
 
+              if (shapes.length === 1) roundRot(lead);
               const immediateContact = findImmediateContact(lead);
 
               if (immediateContact) {
