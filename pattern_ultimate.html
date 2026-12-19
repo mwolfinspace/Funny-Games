@@ -213,6 +213,9 @@
       }
 
       /* ── Sidebar Palette ── */
+      :root {
+        --sb: clamp(40px, calc((100vh - 210px) / 8 - 6px), 84px);
+      }
       #sidebar {
         position: fixed;
         left: 14px;
@@ -220,14 +223,15 @@
         transform: translateY(-50%);
         display: flex;
         flex-direction: column;
-        gap: 8px;
-        padding: 16px 12px;
+        gap: 6px;
+        padding: 10px 8px;
         border-radius: 18px;
         z-index: 200;
       }
       .shape-btn {
-        width: 90px;
-        height: 90px;
+        width: var(--sb);
+        height: var(--sb);
+        flex: none;
         border: none;
         background: transparent;
         border-radius: 10px;
@@ -242,7 +246,7 @@
       }
       .shape-btn:hover {
         background: rgba(0, 0, 0, 0.06);
-        transform: scale(1.08);
+        transform: scale(1.05);
       }
       .shape-btn:active {
         cursor: grabbing;
@@ -250,7 +254,8 @@
       }
       .shape-btn svg {
         pointer-events: none;
-        transform: scale(1.8);
+        width: 100%;
+        height: 100%;
       }
       .shape-btn .tooltip {
         position: absolute;
@@ -2416,6 +2421,11 @@
           [0, TH],
           [-S / 2, 0],
         ],
+        // 30-60-90 right triangle = half of a 2S triangle (legs S and S*sqrt3, hyp 2S); centred on its centroid
+        right_triangle: [[-S / 3, (2 * TH) / 3], [-S / 3, (-4 * TH) / 3], [(2 * S) / 3, (2 * TH) / 3]],
+        right_triangle_m: [[S / 3, (2 * TH) / 3], [S / 3, (-4 * TH) / 3], [(-2 * S) / 3, (2 * TH) / 3]], // mirror (made by Flip)
+        // 30-30-120 triangle: sides S, S, S*sqrt3 (same area as one triangle)
+        obtuse: [[0, -S / 3], [TH, S / 6], [-TH, S / 6]],
         narrow_rhombus: [
           [0, -S * Math.cos(Math.PI / 12)],
           [S * Math.sin(Math.PI / 12), 0],
@@ -2431,6 +2441,9 @@
         trapezoid: "Trapezoid",
         rhombus: "Rhombus",
         narrow_rhombus: "Thin Rhombus",
+        right_triangle: "Right Triangle",
+        right_triangle_m: "Right Triangle",
+        obtuse: "Obtuse Triangle",
       };
       const SHAPE_ORDER = [
         "triangle",
@@ -2439,6 +2452,8 @@
         "trapezoid",
         "rhombus",
         "narrow_rhombus",
+        "right_triangle",
+        "obtuse",
       ];
 
       // ══════════════════════════════════════════════════════════
@@ -2455,6 +2470,9 @@
             rhombus: "#87CEFA",
             trapezoid: "#FF7F7F",
             narrow_rhombus: "#DDA0DD",
+            right_triangle: "#F28C28",
+            right_triangle_m: "#F28C28",
+            obtuse: "#F48FB1",
           },
         },
         {
@@ -2467,6 +2485,9 @@
             rhombus: "#E74C3C",
             trapezoid: "#F39C12",
             narrow_rhombus: "#FFFFFF",
+            right_triangle: "#E67E22",
+            right_triangle_m: "#E67E22",
+            obtuse: "#E84393",
           },
         },
         {
@@ -2479,6 +2500,9 @@
             rhombus: "#F3A8FF",
             trapezoid: "#FFCFA8",
             narrow_rhombus: "#C8B8FF",
+            right_triangle: "#FFB88C",
+            right_triangle_m: "#FFB88C",
+            obtuse: "#FFB3D1",
           },
         },
         {
@@ -2491,6 +2515,9 @@
             rhombus: "#CC79A7",
             trapezoid: "#D55E00",
             narrow_rhombus: "#56B4E9",
+            right_triangle: "#F0E442",
+            right_triangle_m: "#F0E442",
+            obtuse: "#8E6BB0",
           },
         },
         {
@@ -2503,6 +2530,9 @@
             rhombus: "#FF00FF",
             trapezoid: "#FF8800",
             narrow_rhombus: "#FFFFFF",
+            right_triangle: "#FF5533",
+            right_triangle_m: "#FF5533",
+            obtuse: "#FF69B4",
           },
         },
       ];
@@ -2513,6 +2543,7 @@ const COLORS_DARK = {
         trapezoid: "#475569",
         rhombus: "#1e293b",
         narrow_rhombus: "#475569",
+        right_triangle: "#7c2d12", right_triangle_m: "#7c2d12", obtuse: "#831843",
       };
 
       // ── Fill-color palette (20 kid/classroom classics + custom picker) ──
@@ -2678,6 +2709,7 @@ const COLORS_DARK = {
         if (selectedShapes.length === 0) return null;
 
         const weights = {
+          right_triangle: 2, right_triangle_m: 2,
           hexagon: 10,
           trapezoid: 7,
           square: 5,
@@ -2718,6 +2750,7 @@ const COLORS_DARK = {
         if (selectedShapes.length === 0) return null;
 
         const weights = {
+          right_triangle: 2, right_triangle_m: 2,
           hexagon: 10,
           trapezoid: 7,
           square: 5,
@@ -2863,6 +2896,9 @@ const COLORS_DARK = {
         trapezoid: 3,
         rhombus: 4,
         narrow_rhombus: 5,
+        right_triangle: 6,
+        obtuse: 7,
+        right_triangle_m: 8,
       };
       const INDEX_TYPE = Object.fromEntries(
         Object.entries(TYPE_INDEX).map(([k, v]) => [v, k]),
@@ -4242,6 +4278,7 @@ const COLORS_DARK = {
 
         // Size ranking: bigger shapes are more stable snap targets
         const sizeRank = {
+          right_triangle: 3, right_triangle_m: 3, obtuse: 2,
           hexagon: 6,
           trapezoid: 5,
           square: 4,
@@ -4594,6 +4631,10 @@ const COLORS_DARK = {
         updateSeedDisplay();
         saveGameState();
       }
+      function flipChiral(sh) {
+        if (sh.type === "right_triangle") sh.type = "right_triangle_m";
+        else if (sh.type === "right_triangle_m") sh.type = "right_triangle";
+      }
       function flipSelectionH() {
         if (!sel.size) return;
         saveUndo();
@@ -4603,6 +4644,7 @@ const COLORS_DARK = {
           if (!sel.has(sh.id)) return;
           sh.x = c.x - (sh.x - c.x);
           sh.rotation = (360 - sh.rotation) % 360;
+          flipChiral(sh);
         });
         buildVtxGrid();
         updateSeedDisplay();
@@ -4617,6 +4659,7 @@ const COLORS_DARK = {
           if (!sel.has(sh.id)) return;
           sh.y = c.y - (sh.y - c.y);
           sh.rotation = (180 - sh.rotation + 360) % 360;
+          flipChiral(sh);
         });
         buildVtxGrid();
         updateSeedDisplay();
@@ -4897,6 +4940,16 @@ const COLORS_DARK = {
                 [cx - sr, cy],
               ];
               break;
+            case "right_triangle": {
+              const o = cy + hc / 3;
+              pts = [[cx - sc / 3, o + (2 * hc) / 3], [cx - sc / 3, o - (4 * hc) / 3], [cx + (2 * sc) / 3, o + (2 * hc) / 3]];
+              break;
+            }
+            case "obtuse": {
+              const o = cy + 2;
+              pts = [[cx, o - sc / 3], [cx + hc, o + sc / 6], [cx - hc, o + sc / 6]];
+              break;
+            }
           }
           const fillColor = getShapeColor(type),
             strokeColor = COLORS_DARK[type] || "rgba(0,0,0,0.3)";
@@ -5921,6 +5974,11 @@ const COLORS_DARK = {
             return 0.75;
           case "narrow_rhombus":
             return 0.5;
+          case "right_triangle":
+          case "right_triangle_m":
+            return 1.5;
+          case "obtuse":
+            return 0.75;
           default:
             return 1;
         }
