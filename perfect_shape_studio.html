@@ -1,0 +1,2641 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Perfect Shape Studio</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      font-family: 'Nunito', sans-serif;
+      background: #f8fafc;
+      color: #1e293b;
+      touch-action: none;
+    }
+
+    #drawCanvas, #confettiCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    #drawCanvas {
+      cursor: crosshair;
+    }
+    #drawCanvas.panning {
+      cursor: grab;
+    }
+    #drawCanvas.panning:active {
+      cursor: grabbing;
+    }
+
+    /* Icon-only Top Bar Buttons */
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      border: 1.5px solid #e2e8f0;
+      background: #f8fafc;
+      color: #334155;
+      font-size: 18px;
+      line-height: 1;
+      transition: all 0.16s cubic-bezier(0.34, 1.56, 0.64, 1);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .icon-btn:hover {
+      background: #eff6ff;
+      border-color: #93c5fd;
+      transform: translateY(-1px);
+    }
+    .icon-btn:active {
+      transform: scale(0.92);
+    }
+    .icon-btn.active {
+      background: linear-gradient(135deg, #2563eb, #4f46e5);
+      border-color: #1d4ed8;
+      color: #ffffff;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.32);
+    }
+
+    /* Brush Range Slider */
+    input[type="range"].brush-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 7px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #cbd5e1, #3b82f6);
+      outline: none;
+    }
+    input[type="range"].brush-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #2563eb;
+      border: 3px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.45);
+      cursor: pointer;
+      transition: transform 0.15s ease;
+    }
+    input[type="range"].brush-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+
+    /* Bottom 24 Colored Pencil Tray */
+    .pencil-btn {
+      position: relative;
+      transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.2s ease;
+      transform: translateY(16px);
+      cursor: pointer;
+      flex: 1 1 0;
+      max-width: 44px;
+      min-width: 18px;
+      display: flex;
+      justify-content: center;
+      align-items: flex-end;
+      padding: 0 1px;
+    }
+    .pencil-btn:hover {
+      transform: translateY(5px);
+      z-index: 10;
+    }
+    .pencil-btn.active {
+      transform: translateY(-5px) scale(1.12);
+      z-index: 20;
+      filter: drop-shadow(0 -4px 10px rgba(37, 99, 235, 0.35));
+    }
+
+    /* Right Shape Panel Buttons (Icon-Only) */
+    .shape-btn {
+      width: 52px;
+      height: 52px;
+      border-radius: 16px;
+      border: 2px solid #e2e8f0;
+      background: #f8fafc;
+      color: #334155;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .shape-btn:hover {
+      background: #eff6ff;
+      border-color: #93c5fd;
+      transform: scale(1.05);
+    }
+    .shape-btn:active {
+      transform: scale(0.94);
+    }
+    .shape-btn.active {
+      background: linear-gradient(135deg, #2563eb, #4f46e5);
+      color: #ffffff;
+      border-color: #1d4ed8;
+      box-shadow: 0 6px 16px rgba(37, 99, 235, 0.36);
+    }
+    .shape-btn.active svg {
+      stroke: #ffffff;
+    }
+
+    /* Center-of-Shape Score Badge */
+    @keyframes badgePop {
+      0% { opacity: 0; transform: translate(-50%, -50%) scale(0.55); }
+      70% { opacity: 1; transform: translate(-50%, -50%) scale(1.08); }
+      100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    }
+    .shape-center-badge {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      z-index: 18;
+      animation: badgePop 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+
+    /* Corner Card Pop */
+    @keyframes cornerSlide {
+      0% { opacity: 0; transform: translateY(-10px) scale(0.95); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .corner-pop {
+      animation: cornerSlide 0.25s ease-out forwards;
+    }
+
+    /* Liquid Countdown Wave Animation */
+    @keyframes waveMove {
+      0% { transform: translateX(0); }
+      100% { transform: translateX(-50%); }
+    }
+    .liquid-wave {
+      position: absolute;
+      left: 0;
+      bottom: 0;
+      width: 200%;
+      height: 100%;
+      transition: height 0.22s linear, background-color 0.45s ease;
+      pointer-events: none;
+    }
+    .liquid-wave-svg {
+      position: absolute;
+      top: -14px;
+      left: 0;
+      width: 100%;
+      height: 16px;
+      animation: waveMove 2.4s linear infinite;
+    }
+
+    /* Red Wobble on Low Score in Speed Mode */
+    @keyframes wobble {
+      0%, 100% { transform: translate(-50%, -50%) rotate(0deg); }
+      25% { transform: translate(-50%, -50%) rotate(-5deg) scale(1.04); }
+      75% { transform: translate(-50%, -50%) rotate(5deg) scale(1.04); }
+    }
+    .wobble-anim {
+      animation: wobble 0.35s ease-in-out;
+    }
+
+    /* Game Card Results Animations */
+    .game-card {
+      opacity: 0.32;
+      transform: scale(0.92) translateY(8px);
+      filter: grayscale(0.55);
+      transition: all 0.38s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .game-card.revealed {
+      opacity: 1;
+      transform: scale(1) translateY(0);
+      filter: grayscale(0);
+    }
+    .game-card.just-tallied {
+      box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.45), 0 14px 28px rgba(15, 23, 42, 0.14);
+      transform: scale(1.04) translateY(-4px);
+    }
+
+    /* Floating +pts Burst */
+    @keyframes ptsBurst {
+      0% { opacity: 0; transform: translate(-50%, 6px) scale(0.75); }
+      25% { opacity: 1; transform: translate(-50%, -8px) scale(1.12); }
+      100% { opacity: 0; transform: translate(-50%, -28px) scale(0.95); }
+    }
+    .pts-burst {
+      animation: ptsBurst 0.85s ease-out forwards;
+    }
+
+    /* Custom Scrollbar */
+    .nice-scroll::-webkit-scrollbar { width: 7px; height: 7px; }
+    .nice-scroll::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 999px; }
+    .nice-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+    .nice-scroll::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+  </style>
+</head>
+<body class="flex flex-col w-screen h-screen overflow-hidden bg-slate-50">
+
+  <!-- ==================== COMPACT ICON-ONLY TOP BAR ==================== -->
+  <header id="topBar" class="z-30 flex items-center justify-between gap-2 px-3 py-1.5 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm shrink-0 overflow-x-auto nice-scroll">
+    <!-- Left: Home + Mode Switcher + Grid + Brush -->
+    <div class="flex items-center gap-1.5 shrink-0">
+      <a href="index.html" id="btnHome" class="icon-btn !bg-blue-50 !border-blue-200" data-i18n-title="tipHome" title="Home" aria-label="Back to home">🏠</a>
+      <!-- Mode 1 & Mode 2 -->
+      <div class="flex items-center gap-1 p-1 rounded-2xl bg-slate-100 border border-slate-200">
+        <button id="btnMode1" class="icon-btn active !w-9 !h-9 !border-0" onclick="switchMode(1)" data-i18n-title="tipMode1" title="Practice Mode">🎯</button>
+        <button id="btnMode2" class="icon-btn !w-9 !h-9 !border-0" onclick="openMode2Setup()" data-i18n-title="tipMode2" title="Speed Draw Mode">⚡</button>
+      </div>
+
+      <!-- Grid Pattern Cycler -->
+      <button id="btnGridCycle" class="icon-btn" onclick="cycleGridMode()" data-i18n-title="tipGrid" title="Toggle Grid Pattern">
+        <span id="gridIconSlot" class="flex items-center justify-center"></span>
+      </button>
+
+      <!-- Brush Thickness Slider -->
+      <div class="flex items-center gap-2 px-2.5 py-1 rounded-xl bg-slate-100 border border-slate-200 h-[38px]" data-i18n-title="tipBrush" title="Stroke Thickness">
+        <div class="w-6 h-6 rounded-lg bg-white border border-slate-200 flex items-center justify-center shrink-0">
+          <div id="brushPreviewDot" class="rounded-full bg-blue-600" style="width:12px;height:12px;"></div>
+        </div>
+        <input id="brushSlider" type="range" min="6" max="26" value="12" class="brush-slider w-16 sm:w-24" oninput="updateBrushSize(this.value)" />
+      </div>
+    </div>
+
+    <!-- Center: Zoom & View Controls -->
+    <div class="flex items-center gap-1 p-1 rounded-2xl bg-slate-100 border border-slate-200 shrink-0">
+      <button class="icon-btn !w-8 !h-8 !border-0 !bg-transparent hover:!bg-white text-sm font-black" onclick="zoomBy(1 / 1.25)" data-i18n-title="tipZoomOut" title="Zoom Out">🔍−</button>
+      <span id="zoomBadge" class="px-1.5 text-xs font-black text-slate-700 tabular-nums min-w-[42px] text-center">100%</span>
+      <button class="icon-btn !w-8 !h-8 !border-0 !bg-transparent hover:!bg-white text-sm font-black" onclick="zoomBy(1.25)" data-i18n-title="tipZoomIn" title="Zoom In">🔍+</button>
+      <button class="icon-btn !w-8 !h-8 !border-0 !bg-transparent hover:!bg-white text-base" onclick="fitToDrawnShape()" data-i18n-title="tipZoomFit" title="Zoom to Drawn Shape">⛶</button>
+      <button class="icon-btn !w-8 !h-8 !border-0 !bg-transparent hover:!bg-white text-base" onclick="resetCameraView()" data-i18n-title="tipZoomReset" title="Reset View (100%)">↺</button>
+    </div>
+
+    <!-- Right: History, Clear, Reset, Sound, Language, Help -->
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button id="btnHistory" class="icon-btn relative" onclick="openHistoryModal()" data-i18n-title="tipHistory" title="Drawing Gallery">
+        🖼️
+        <span id="historyBadge" class="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-white text-[10px] font-black flex items-center justify-center shadow">0</span>
+      </button>
+      <button class="icon-btn" onclick="clearCanvasAction()" data-i18n-title="tipClear" title="Clear Canvas">🧹</button>
+      <button class="icon-btn" onclick="resetGame()" data-i18n-title="tipReset" title="Reset Game">🔄</button>
+      <button id="btnSound" class="icon-btn !bg-emerald-50 !border-emerald-200" onclick="toggleSound()" data-i18n-title="tipSound" title="Toggle Sound">🔊</button>
+      <button id="btnLang" class="icon-btn !bg-indigo-50 !border-indigo-200 text-lg" onclick="toggleLanguage()" data-i18n-title="tipLang" title="Switch Language (EN / VI)">🇬🇧</button>
+      <button class="icon-btn !bg-amber-50 !border-amber-200 font-black text-amber-700" onclick="openHelpModal()" data-i18n-title="tipHelp" title="Help & Instructions">❓</button>
+    </div>
+  </header>
+
+  <!-- ==================== MAIN WORKSPACE ==================== -->
+  <div class="relative flex flex-1 w-full overflow-hidden">
+    <!-- Center Interactive Canvas Stage -->
+    <div id="canvasWrapper" class="relative flex-1 h-full bg-white overflow-hidden">
+      <canvas id="drawCanvas"></canvas>
+      <canvas id="confettiCanvas" class="pointer-events-none absolute inset-0 z-20"></canvas>
+
+      <!-- CENTER-OF-SHAPE FLOATING SCORE BADGE (Follows Zoom/Pan!) -->
+      <div id="shapeCenterBadge" class="hidden shape-center-badge">
+        <div id="shapeCenterPill" class="px-3.5 py-1.5 rounded-2xl bg-white/90 backdrop-blur-md border-2 border-blue-400 shadow-lg text-center">
+          <div id="shapeCenterScore" class="text-xl sm:text-2xl font-black tracking-tight text-blue-600 tabular-nums leading-none">94.12345%</div>
+          <div id="shapeCenterSub" class="hidden text-xs font-black text-emerald-600 mt-0.5 leading-none">+188 pts</div>
+        </div>
+      </div>
+
+      <!-- MODE 1: COMPACT TOP-LEFT CORNER SCORE & FEEDBACK CARD -->
+      <div id="cornerFeedbackCard" class="absolute top-3 left-3 z-20 w-64 sm:w-72 rounded-2xl bg-white/92 backdrop-blur-md border border-slate-200/90 shadow-lg p-3 transition-all">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <div id="cornerShapeIcon" class="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0"></div>
+            <div class="min-w-0">
+              <div id="cornerShapeName" class="text-sm font-black text-slate-800 truncate">Circle</div>
+              <div id="cornerBestRow" class="text-[11px] font-extrabold text-amber-600 tabular-nums">🏆 Best: —</div>
+            </div>
+          </div>
+          <button id="btnCornerZoomFit" onclick="fitToDrawnShape()" class="hidden w-8 h-8 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-600 flex items-center justify-center text-sm font-black transition-all active:scale-90 shrink-0" data-i18n-title="tipZoomFit" title="Zoom to Drawn Shape">🔍</button>
+        </div>
+        <!-- Score & Commentary section (appears after drawing) -->
+        <div id="cornerScoreBody" class="hidden mt-2 pt-2 border-t border-slate-100">
+          <div class="flex items-center justify-between">
+            <span id="cornerScoreVal" class="text-lg font-black text-blue-600 tabular-nums">94.12345%</span>
+            <span id="cornerScoreEmoji" class="text-xl">🌟</span>
+          </div>
+          <p id="cornerComment" class="mt-1 text-xs font-bold text-slate-600 leading-snug"></p>
+        </div>
+      </div>
+
+      <!-- MODE 2: FLOATING TARGET & LIQUID COUNTDOWN PANEL (TOP-LEFT) -->
+      <div id="mode2FloatingPanel" class="hidden absolute top-3 left-3 z-20 w-56 sm:w-64 rounded-3xl bg-white/95 backdrop-blur-md border-2 border-slate-200 shadow-2xl overflow-hidden">
+        <!-- Liquid Fill -->
+        <div id="liquidFill" class="liquid-wave bg-emerald-400/25" style="height: 100%;">
+          <svg class="liquid-wave-svg" viewBox="0 0 1200 40" preserveAspectRatio="none">
+            <path id="liquidWavePath" d="M0,20 C150,40 350,0 600,20 C850,40 1050,0 1200,20 L1200,40 L0,40 Z" fill="rgba(52, 211, 153, 0.25)"></path>
+          </svg>
+        </div>
+
+        <div class="relative z-10 p-3">
+          <!-- Timer, Score & Count -->
+          <div class="flex items-center justify-between gap-1 mb-2">
+            <div class="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-900 text-white font-black text-xs sm:text-sm tabular-nums shadow">
+              <span>⏱️</span>
+              <span id="m2TimerText">60s</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <div class="text-right leading-tight">
+                <div class="text-[10px] font-black text-slate-500">✅ <span id="m2CountText">0</span></div>
+                <div id="m2TotalScoreText" class="text-sm font-black text-indigo-700 tabular-nums">0</div>
+              </div>
+              <button onclick="skipMode2Shape()" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-white flex items-center justify-center text-base shadow transition-all active:scale-90" data-i18n-title="tipSkip" title="Skip Shape">⏭️</button>
+            </div>
+          </div>
+
+          <!-- Target Shape Preview -->
+          <div class="relative w-full h-32 rounded-2xl bg-white/95 border-2 border-slate-200 shadow-inner flex items-center justify-center overflow-hidden">
+            <canvas id="m2TargetPreview" width="220" height="128" class="w-full h-full"></canvas>
+            <div id="m2MultiplierBadge" class="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-lg bg-amber-400 text-amber-950 font-black text-xs shadow">×1</div>
+            <div id="m2TargetName" class="absolute bottom-1 left-2 right-2 text-center text-[11px] font-black text-slate-700 bg-white/80 rounded-md px-1 truncate">Circle</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- BOTTOM 24 COLORED PENCIL TRAY -->
+      <div id="pencilDock" class="absolute bottom-0 left-0 right-0 z-20 flex items-end justify-center px-2 sm:px-4 h-16 pointer-events-none">
+        <div id="pencilContainer" class="pointer-events-auto flex items-end justify-center w-full max-w-5xl h-full bg-white/80 backdrop-blur-md border-t border-x border-slate-200/90 rounded-t-3xl px-2 sm:px-4 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] overflow-hidden">
+          <!-- 24 SVG Pencils injected by JS -->
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT SIDE SHAPE PANEL (ICON-ONLY, 8 SHAPES) -->
+    <aside id="rightShapePanel" class="z-20 w-[72px] h-full bg-white/95 backdrop-blur-md border-l border-slate-200 shadow-sm flex flex-col items-center py-2.5 gap-2 overflow-y-auto nice-scroll shrink-0">
+      <div id="shapeListContainer" class="flex flex-col items-center gap-2">
+        <!-- 8 SVG Icon buttons injected by JS -->
+      </div>
+    </aside>
+  </div>
+
+  <!-- ==================== MODAL: HELP & INSTRUCTIONS (?) ==================== -->
+  <div id="helpModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-sm p-4">
+    <div class="w-full max-w-2xl max-h-[88vh] flex flex-col rounded-3xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="px-6 py-4 bg-gradient-to-r from-blue-600 to-indigo-600 text-white flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-2.5">
+          <span class="text-2xl">❓</span>
+          <h2 id="helpTitle" class="text-lg sm:text-xl font-black">How to Play — Perfect Shape Studio</h2>
+        </div>
+        <button onclick="closeHelpModal()" class="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center font-black">✕</button>
+      </div>
+      <div id="helpContent" class="flex-1 overflow-y-auto nice-scroll p-5 space-y-4 text-sm text-slate-700">
+        <!-- Populated dynamically in EN / VI -->
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: MODE 2 SETUP ==================== -->
+  <div id="mode2SetupModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-sm p-4">
+    <div class="w-full max-w-lg rounded-3xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="px-6 py-4 bg-gradient-to-r from-indigo-600 to-blue-600 text-white flex items-center justify-between">
+        <div>
+          <h2 id="m2SetupTitle" class="text-xl font-black">⚡ Speed Draw Mode</h2>
+          <p id="m2SetupSub" class="text-xs text-blue-100 font-bold">Score &gt;60% to pass shapes rapidly before time runs out!</p>
+        </div>
+        <button onclick="closeMode2Setup()" class="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center font-black">✕</button>
+      </div>
+
+      <div class="p-6 space-y-5">
+        <div>
+          <label id="m2TimeLabel" class="block text-xs font-black uppercase tracking-wider text-slate-500 mb-2">1. Countdown Time</label>
+          <div class="grid grid-cols-4 gap-2" id="m2TimeOptions">
+            <button data-time="30" onclick="selectM2Time(30)" class="m2-time-btn py-2.5 rounded-xl border-2 border-slate-200 font-black text-slate-700 hover:border-blue-400 transition-all">30s</button>
+            <button data-time="60" onclick="selectM2Time(60)" class="m2-time-btn py-2.5 rounded-xl border-2 border-blue-600 bg-blue-50 font-black text-blue-700 transition-all">60s</button>
+            <button data-time="90" onclick="selectM2Time(90)" class="m2-time-btn py-2.5 rounded-xl border-2 border-slate-200 font-black text-slate-700 hover:border-blue-400 transition-all">90s</button>
+            <button data-time="120" onclick="selectM2Time(120)" class="m2-time-btn py-2.5 rounded-xl border-2 border-slate-200 font-black text-slate-700 hover:border-blue-400 transition-all">120s</button>
+          </div>
+        </div>
+
+        <div>
+          <label id="m2DiffLabel" class="block text-xs font-black uppercase tracking-wider text-slate-500 mb-2">2. Difficulty</label>
+          <div class="space-y-2" id="m2DiffOptions">
+            <button data-diff="easy" onclick="selectM2Diff('easy')" class="m2-diff-btn w-full text-left p-3 rounded-2xl border-2 border-emerald-500 bg-emerald-50 transition-all">
+              <div class="flex items-center justify-between">
+                <span id="diffEasyTitle" class="font-black text-emerald-800">🌱 Easy (×1 – ×1.5)</span>
+                <span class="text-xs font-extrabold px-2 py-0.5 rounded-lg bg-emerald-200 text-emerald-900">Basic</span>
+              </div>
+              <p id="diffEasyDesc" class="text-xs font-bold text-emerald-700/80 mt-0.5">Circle, Square, Triangle, Rectangle, Pentagon.</p>
+            </button>
+
+            <button data-diff="medium" onclick="selectM2Diff('medium')" class="m2-diff-btn w-full text-left p-3 rounded-2xl border-2 border-slate-200 hover:border-amber-400 transition-all">
+              <div class="flex items-center justify-between">
+                <span id="diffMedTitle" class="font-black text-slate-800">⭐ Medium (×1.5 – ×2.5)</span>
+                <span class="text-xs font-extrabold px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800">Variety</span>
+              </div>
+              <p id="diffMedDesc" class="text-xs font-bold text-slate-500 mt-0.5">Trapezoid, Right Trapezoid, Parallelogram, Rhombus, Star, Hexagon, Octagon, Heart, Oval, Kite, Crescent, Arrow.</p>
+            </button>
+
+            <button data-diff="challenge" onclick="selectM2Diff('challenge')" class="m2-diff-btn w-full text-left p-3 rounded-2xl border-2 border-slate-200 hover:border-rose-400 transition-all">
+              <div class="flex items-center justify-between">
+                <span id="diffChalTitle" class="font-black text-slate-800">🔥 Challenge (×2 – ×3)</span>
+                <span class="text-xs font-extrabold px-2 py-0.5 rounded-lg bg-rose-100 text-rose-800">Merged</span>
+              </div>
+              <p id="diffChalDesc" class="text-xs font-bold text-slate-500 mt-0.5">2–4 overlapping shapes merged into a single bold black outer silhouette!</p>
+            </button>
+          </div>
+        </div>
+
+        <button id="m2StartBtn" onclick="startMode2Game()" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-black text-lg shadow-lg shadow-blue-500/30 transition-all active:scale-98">
+          🚀 Start Now!
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: MODE 2 RESULTS (GAME CARDS + ONE-BY-ONE TALLY) ==================== -->
+  <div id="mode2ResultModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 backdrop-blur-sm p-3 sm:p-4">
+    <div class="w-full max-w-4xl max-h-[92vh] flex flex-col rounded-3xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+      <!-- Grand Total Header -->
+      <div class="relative px-6 py-4 bg-gradient-to-r from-indigo-600 via-blue-600 to-violet-600 text-white flex items-center justify-between shrink-0">
+        <div>
+          <h2 id="resHeaderTitle" class="text-xl sm:text-2xl font-black">🏆 Time's Up! Final Tally</h2>
+          <p id="resRankBanner" class="text-xs sm:text-sm text-blue-100 font-bold">Counting your collectible shape cards...</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btnSkipTally" onclick="skipTallyAnimation()" class="w-9 h-9 rounded-xl bg-white/20 hover:bg-white/30 flex items-center justify-center text-lg font-black transition-all" title="Skip Animation">⏩</button>
+          <button onclick="closeMode2Result()" class="w-9 h-9 rounded-xl bg-white/20 hover:bg-white/30 flex items-center justify-center font-black transition-all" title="Close">✖️</button>
+        </div>
+      </div>
+
+      <!-- Animated Grand Total Counter Bar -->
+      <div class="relative grid grid-cols-3 gap-3 p-4 bg-slate-50 border-b border-slate-200 shrink-0">
+        <div class="relative p-3 rounded-2xl bg-white border-2 border-indigo-200 text-center shadow-sm">
+          <div id="resLblTotal" class="text-[11px] font-extrabold uppercase text-slate-400">Total Score</div>
+          <div id="resTotalScore" class="text-2xl sm:text-3xl font-black text-indigo-600 tabular-nums">0</div>
+          <div id="resBurstSlot" class="pointer-events-none absolute top-0 left-1/2"></div>
+        </div>
+        <div class="p-3 rounded-2xl bg-white border border-slate-200 text-center shadow-sm">
+          <div id="resLblCount" class="text-[11px] font-extrabold uppercase text-slate-400">Shapes Passed</div>
+          <div id="resCount" class="text-2xl sm:text-3xl font-black text-emerald-600 tabular-nums">0</div>
+        </div>
+        <div class="p-3 rounded-2xl bg-white border border-slate-200 text-center shadow-sm">
+          <div id="resLblAvg" class="text-[11px] font-extrabold uppercase text-slate-400">Avg Accuracy</div>
+          <div id="resAvgAcc" class="text-xl sm:text-2xl font-black text-blue-600 tabular-nums">0.00000%</div>
+        </div>
+      </div>
+
+      <!-- Collectible Game Card Grid -->
+      <div id="resGallery" class="flex-1 overflow-y-auto nice-scroll p-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5 bg-slate-100/70">
+        <!-- Game Cards populated dynamically -->
+      </div>
+
+      <!-- Footer Actions -->
+      <div class="p-3.5 bg-white border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
+        <button onclick="closeMode2Result(); openMode2Setup();" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-black text-sm">⚙️</button>
+        <button onclick="closeMode2Result(); startMode2Game();" class="px-5 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-black text-sm shadow-md flex items-center gap-1.5">
+          <span>🔁</span> <span id="resPlayAgainLbl">Play Again</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: HISTORY GALLERY ==================== -->
+  <div id="historyModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-sm p-4">
+    <div class="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-3xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="px-6 py-4 bg-gradient-to-r from-slate-800 to-slate-900 text-white flex items-center justify-between shrink-0">
+        <div>
+          <h2 id="histTitle" class="text-lg sm:text-xl font-black">🖼️ Drawing Gallery</h2>
+          <p id="histSub" class="text-xs text-slate-300 font-bold">Review all your past drawings & precision scores</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="histClearBtn" onclick="clearHistory()" class="px-3 py-1.5 rounded-xl bg-rose-500/25 hover:bg-rose-500/40 text-rose-100 text-xs font-extrabold">🗑️</button>
+          <button onclick="closeHistoryModal()" class="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center font-black">✕</button>
+        </div>
+      </div>
+      <div id="historyGrid" class="flex-1 overflow-y-auto nice-scroll p-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 bg-slate-50"></div>
+    </div>
+  </div>
+
+  <!-- ==================== JAVASCRIPT ==================== -->
+  <script>
+    /* =========================================================================
+       1. BILINGUAL I18N (DEFAULT: ENGLISH, INSTANT TOGGLE: VIETNAMESE)
+    ========================================================================= */
+    const I18N = {
+      en: {
+        tipHome: 'Home',
+        tipMode1: 'Practice Mode',
+        tipMode2: 'Speed Draw Mode',
+        tipGrid: 'Cycle Grid Pattern',
+        tipBrush: 'Stroke Thickness',
+        tipZoomOut: 'Zoom Out',
+        tipZoomIn: 'Zoom In',
+        tipZoomFit: 'Zoom to Drawn Shape',
+        tipZoomReset: 'Reset View (100%)',
+        tipHistory: 'Drawing Gallery',
+        tipClear: 'Clear Canvas',
+        tipReset: 'Reset Game',
+        tipSound: 'Toggle Sound SFX',
+        tipLang: 'Switch Language (EN / VI)',
+        tipHelp: 'Help & Instructions',
+        tipSkip: 'Skip Shape',
+        bestLabel: 'Best',
+        m2SetupTitle: '⚡ Speed Draw Mode',
+        m2SetupSub: 'Score >60% to pass shapes rapidly before time runs out!',
+        m2TimeLabel: '1. Countdown Time',
+        m2DiffLabel: '2. Difficulty',
+        diffEasyTitle: '🌱 Easy (×1 – ×1.5)',
+        diffEasyDesc: 'Circle, Square, Triangle, Rectangle, Pentagon.',
+        diffMedTitle: '⭐ Medium (×1.5 – ×2.5)',
+        diffMedDesc: 'Trapezoid, Right Trapezoid, Parallelogram, Rhombus, Star, Hexagon, Octagon, Heart, Oval, Kite, Crescent, Arrow.',
+        diffChalTitle: '🔥 Challenge (×2 – ×3)',
+        diffChalDesc: '2–4 overlapping shapes merged into a single bold black outer silhouette!',
+        m2StartBtn: '🚀 Start Now!',
+        resHeaderTitle: "🏆 Time's Up! Final Tally",
+        resCounting: 'Counting your collectible shape cards...',
+        resLblTotal: 'Total Score',
+        resLblCount: 'Shapes Passed',
+        resLblAvg: 'Avg Accuracy',
+        resPlayAgain: 'Play Again',
+        resEmpty: 'No shapes passed >60% this round. Try again! 💪',
+        histTitle: '🖼️ Drawing Gallery',
+        histSub: 'Review all your past drawings & precision scores',
+        histEmpty: 'No drawings yet. Draw a circle to begin! 🎨',
+        helpTitle: 'How to Play — Perfect Shape Studio',
+        almostText: 'Almost 60%!',
+        retryText: 'Try again!',
+        ptsUnit: 'pts',
+        mode1Tag: 'Practice',
+        mode2Tag: 'Speed',
+        mergedName: (n) => `Merged (${n} shapes)`,
+        shapes: {
+          circle: 'Circle',
+          square: 'Square',
+          golden_rect: 'Golden Rectangle',
+          equi_tri: 'Equilateral Triangle',
+          pentagon: 'Regular Pentagon',
+          star: '5-Point Star',
+          trapezoid: 'Isosceles Trapezoid',
+          right_tri: 'Right Triangle',
+          right_trap: 'Right Trapezoid',
+          parallelogram: 'Parallelogram',
+          rhombus: 'Rhombus',
+          hexagon: 'Regular Hexagon',
+          octagon: 'Regular Octagon',
+          heart: 'Heart',
+          oval: 'Oval',
+          kite: 'Kite',
+          crescent: 'Crescent',
+          arrow: 'Arrow'
+        },
+        comments: [
+          '0–5%: Oops, wild line! Slow down and trace carefully! 🌱',
+          '5–10%: Fun start! Look closely at the shape and try again! 🎨',
+          '10–15%: Warming up! Keep your hand steady! ✨',
+          '15–20%: Good idea! Try a smoother continuous motion! 💪',
+          '20–25%: Getting clearer! Give it another shot! 🚀',
+          '25–30%: Nice progress! Every try makes you better! 🌈',
+          '30–35%: The shape is starting to appear—keep going! 🐣',
+          '35–40%: Much better! Stay focused on even proportions! 🎯',
+          '40–45%: Almost halfway to perfection! Smooth out the edges! 🌟',
+          '45–50%: Great potential! One careful stroke will nail it! 🍀',
+          '50–55%: Past halfway! Your shape is looking recognizable! 👍',
+          '55–60%: So close to passing! Just a bit more precision! 🔥',
+          '60–65%: Nice job! You captured the shape well! 🎉',
+          '65–70%: Solid form! Confident and clean stroke! 👏',
+          '70–75%: Lovely! Balanced proportions and smooth lines! 💫',
+          '75–80%: Awesome! You have a very steady hand! 🌟',
+          '80–85%: Impressive! Almost like a pro artist! 🏅',
+          '85–90%: Fantastic! Super high geometric accuracy! 🏆',
+          '90–95%: Masterpiece! Crisp, balanced, and super clean! 👑',
+          '95–100%: Geometry Superhero! Unbelievable precision! 💎✨'
+        ],
+        ultraComment: '99%+: LEGENDARY! Even a robot would be amazed! 👑💎🎆',
+        ranks: [
+          { min: 0, text: 'Great effort! Practice makes perfect! 🌱' },
+          { min: 200, text: 'Rising Artist! Awesome speed and focus! 🎨' },
+          { min: 500, text: 'Shape Master! Super fast and accurate! 🌟' },
+          { min: 900, text: 'Geometry Champion! Unstoppable precision! 🏆👑' }
+        ],
+        helpHTML: `
+          <div class="p-3.5 rounded-2xl bg-blue-50 border border-blue-100">
+            <h3 class="font-black text-blue-800 mb-1">🎯 Practice Mode (Mode 1)</h3>
+            <p class="font-bold text-slate-600">Pick any of the 8 shapes on the right panel (Circle is default). Draw the shape in <strong>one continuous stroke</strong>. Release to get an instant 0–100% precision score (to 5 decimal places) right in the center of your shape, plus a dashed ideal guide!</p>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-indigo-50 border border-indigo-100">
+            <h3 class="font-black text-indigo-800 mb-1">⚡ Speed Draw Mode (Mode 2)</h3>
+            <p class="font-bold text-slate-600">Choose a countdown timer (30s–120s) and difficulty (<strong>Easy</strong>, <strong>Medium</strong>, or <strong>Challenge</strong> with merged overlapping silhouettes). Draw &gt;60% to pass instantly and earn multiplied points (×1 to ×3). Scores &lt;50% auto-clear quickly so you can redraw fast. Press ⏭️ to skip any shape!</p>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-100">
+            <h3 class="font-black text-emerald-800 mb-1">🔍 Zoom & Pan Controls</h3>
+            <p class="font-bold text-slate-600">Use <strong>🔍− / 🔍+</strong> or your mouse wheel / two-finger pinch to zoom (40%–350%). Hold <strong>Space + Drag</strong> or middle-click drag to pan. Click <strong>⛶</strong> to smoothly zoom &amp; fit onto the shape you just drew, or <strong>↺</strong> to reset to 100%.</p>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+            <h3 class="font-black text-slate-800 mb-2">🧩 Top Bar Icon Legend</h3>
+            <div class="grid grid-cols-2 gap-2 text-xs font-bold text-slate-600">
+              <div>🎯 Practice Mode</div><div>⚡ Speed Draw Mode</div>
+              <div>▦ Cycle 5 Grid Styles</div><div>● Stroke Thickness Slider</div>
+              <div>🔍− / 🔍+ Zoom Out / In</div><div>⛶ Fit to Drawn Shape</div>
+              <div>↺ Reset View (100%)</div><div>🖼️ Drawing Gallery</div>
+              <div>🧹 Clear Canvas</div><div>🔄 Reset Game</div>
+              <div>🔊 / 🔇 Sound Effects</div><div>🇬🇧 / 🇻🇳 English / Vietnamese</div>
+            </div>
+          </div>
+        `
+      },
+      vi: {
+        tipHome: 'Trang chủ',
+        tipMode1: 'Chế độ Luyện vẽ',
+        tipMode2: 'Chế độ Vẽ nhanh điểm nhiều',
+        tipGrid: 'Đổi kiểu nền lưới',
+        tipBrush: 'Độ dày nét bút',
+        tipZoomOut: 'Thu nhỏ',
+        tipZoomIn: 'Phóng to',
+        tipZoomFit: 'Thu phóng vừa hình đã vẽ',
+        tipZoomReset: 'Đặt lại góc nhìn (100%)',
+        tipHistory: 'Bộ sưu tập bài vẽ',
+        tipClear: 'Xóa bảng',
+        tipReset: 'Chơi lại từ đầu',
+        tipSound: 'Bật / Tắt âm thanh',
+        tipLang: 'Đổi ngôn ngữ (EN / VI)',
+        tipHelp: 'Hướng dẫn chơi',
+        tipSkip: 'Bỏ qua hình này',
+        bestLabel: 'Kỷ lục',
+        m2SetupTitle: '⚡ Vẽ Nhanh Điểm Nhiều',
+        m2SetupSub: 'Vẽ đạt >60% để qua hình liên tục trước khi hết giờ!',
+        m2TimeLabel: '1. Chọn thời gian đếm ngược',
+        m2DiffLabel: '2. Chọn độ khó',
+        diffEasyTitle: '🌱 Dễ (×1 – ×1.5)',
+        diffEasyDesc: 'Tròn, Vuông, Tam giác đều, Chữ nhật, Ngũ giác.',
+        diffMedTitle: '⭐ Vừa (×1.5 – ×2.5)',
+        diffMedDesc: 'Hình thang, Thang vuông, Bình hành, Thoi, Sao, Lục giác, Bát giác, Trái tim, Bầu dục, Cánh diều, Trăng khuyết, Mũi tên.',
+        diffChalTitle: '🔥 Thử thách (×2 – ×3)',
+        diffChalDesc: 'Ghép chồng 2–4 hình tạo đường bao ngoài màu đen đậm cực thú vị!',
+        m2StartBtn: '🚀 Bắt Đầu Ngay!',
+        resHeaderTitle: '🏆 Hết Giờ! Tổng Kết Điểm',
+        resCounting: 'Đang cộng điểm từng thẻ hình của bé...',
+        resLblTotal: 'Tổng điểm',
+        resLblCount: 'Số hình đạt',
+        resLblAvg: 'Chính xác TB',
+        resPlayAgain: 'Chơi lại',
+        resEmpty: 'Chưa có hình nào đạt >60% trong lượt này. Thử lại nhé! 💪',
+        histTitle: '🖼️ Bộ Sưu Tập Bài Vẽ',
+        histSub: 'Xem lại toàn bộ nét vẽ và điểm số chi tiết',
+        histEmpty: 'Chưa có bài vẽ nào. Bé hãy vẽ thử một hình tròn nhé! 🎨',
+        helpTitle: 'Hướng Dẫn — Perfect Shape Studio',
+        almostText: 'Gần đạt 60%!',
+        retryText: 'Vẽ lại nhé!',
+        ptsUnit: 'đ',
+        mode1Tag: 'Luyện vẽ',
+        mode2Tag: 'Vẽ nhanh',
+        mergedName: (n) => `Hình ghép (${n} hình)`,
+        shapes: {
+          circle: 'Hình tròn',
+          square: 'Hình vuông',
+          golden_rect: 'Chữ nhật tỉ lệ vàng',
+          equi_tri: 'Tam giác đều',
+          pentagon: 'Ngũ giác đều',
+          star: 'Ngôi sao 5 cánh',
+          trapezoid: 'Hình thang cân',
+          right_tri: 'Tam giác vuông',
+          right_trap: 'Hình thang vuông',
+          parallelogram: 'Hình bình hành',
+          rhombus: 'Hình thoi',
+          hexagon: 'Lục giác đều',
+          octagon: 'Bát giác đều',
+          heart: 'Trái tim',
+          oval: 'Hình bầu dục',
+          kite: 'Hình cánh diều',
+          crescent: 'Trăng khuyết',
+          arrow: 'Mũi tên'
+        },
+        comments: [
+          '0–5%: Ồ, nét vẽ hơi lạc đường rồi! Chậm lại và vẽ nắn nót nhé! 🌱',
+          '5–10%: Khởi đầu vui nhộn đó! Nhìn kỹ hình rồi thử lại nha! 🎨',
+          '10–15%: Bé đang làm quen tay rồi, cố thêm chút nữa nào! ✨',
+          '15–20%: Có ý tưởng rồi đó! Đưa tay đều hơn một chút nhé! 💪',
+          '20–25%: Nét vẽ rõ hơn rồi, thử lại lần nữa xem sao! 🚀',
+          '25–30%: Tiến bộ từng chút một! Đừng ngại thử tiếp nhé! 🌈',
+          '30–35%: Đã thấy dáng dấp của hình rồi, cố lên nào! 🐣',
+          '35–40%: Khá hơn nhiều rồi! Tập trung giữ đều tay nhé bé! 🎯',
+          '40–45%: Gần chạm mốc một nửa rồi, nét mượt hơn chút nữa! 🌟',
+          '45–50%: Rất có tiềm năng! Thử thêm một nét thật chuẩn nhé! 🍀',
+          '50–55%: Đã qua nửa chặng đường! Hình bắt đầu đẹp mắt rồi! 👍',
+          '55–60%: Gần đạt chuẩn rồi nè! Thêm một xíu khéo léo nữa thôi! 🔥',
+          '60–65%: Tốt lắm! Bé đã nắm được hình dáng chuẩn rồi đó! 🎉',
+          '65–70%: Khá chuẩn luôn! Nét vẽ rất tự tin và rõ ràng! 👏',
+          '70–75%: Đẹp quá bé ơi! Hình dáng rất cân đối và dễ nhìn! 💫',
+          '75–80%: Xuất sắc! Đôi tay của bé thật khéo léo! 🌟',
+          '80–85%: Rất ấn tượng! Gần như họa sĩ nhí thực thụ rồi! 🏅',
+          '85–90%: Quá đỉnh luôn! Độ chính xác cực kỳ đáng nể! 🏆',
+          '90–95%: Tuyệt phẩm! Nét vẽ mượt mà chuẩn không cần chỉnh! 👑',
+          '95–100%: Siêu nhân hình học! Chuẩn xác đến khó tin! 💎✨'
+        ],
+        ultraComment: '99%+: HUYỀN THOẠI! Đôi tay máy CNC cũng phải chào thua bé! 👑💎🎆',
+        ranks: [
+          { min: 0, text: 'Cố gắng rất tốt! Luyện thêm sẽ siêu đỉnh! 🌱' },
+          { min: 200, text: 'Họa sĩ nhí triển vọng! Rất nhanh và khéo! 🎨' },
+          { min: 500, text: 'Bậc thầy hình học! Vừa nhanh vừa chuẩn! 🌟' },
+          { min: 900, text: 'Quán quân siêu hạng! Đỉnh cao không đối thủ! 🏆👑' }
+        ],
+        helpHTML: `
+          <div class="p-3.5 rounded-2xl bg-blue-50 border border-blue-100">
+            <h3 class="font-black text-blue-800 mb-1">🎯 Chế độ 1: Luyện Vẽ Hình</h3>
+            <p class="font-bold text-slate-600">Chọn 1 trong 8 hình ở thanh bên phải (mặc định là Hình tròn). Vẽ bằng <strong>một nét liên tục duy nhất</strong>. Thả bút ra để xem điểm chính xác (đến 5 chữ số thập phân) hiện ngay giữa hình vừa vẽ kèm đường nét đứt chuẩn!</p>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-indigo-50 border border-indigo-100">
+            <h3 class="font-black text-indigo-800 mb-1">⚡ Chế độ 2: Vẽ Nhanh Điểm Nhiều</h3>
+            <p class="font-bold text-slate-600">Chọn thời gian (30s–120s) và độ khó (<strong>Dễ</strong>, <strong>Vừa</strong>, hoặc <strong>Thử thách</strong> ghép chồng 2–4 hình). Vẽ &gt;60% sẽ tự động qua màn và cộng điểm nhân hệ số (×1 đến ×3). Vẽ &lt;50% bảng sẽ tự xóa nhanh để bé vẽ lại. Bấm ⏭️ để bỏ qua hình khó.</p>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-100">
+            <h3 class="font-black text-emerald-800 mb-1">🔍 Thu Phóng &amp; Di Chuyển Bảng</h3>
+            <p class="font-bold text-slate-600">Dùng nút <strong>🔍− / 🔍+</strong>, cuộn chuột hoặc chụm 2 ngón tay để thu phóng (40%–350%). Giữ <strong>Space + Kéo</strong> hoặc kéo chuột giữa để di chuyển bảng. Bấm <strong>⛶</strong> để tự động thu phóng vừa khít hình bé vừa vẽ, hoặc <strong>↺</strong> để về 100%.</p>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+            <h3 class="font-black text-slate-800 mb-2">🧩 Chú thích biểu tượng thanh công cụ</h3>
+            <div class="grid grid-cols-2 gap-2 text-xs font-bold text-slate-600">
+              <div>🎯 Luyện vẽ hình</div><div>⚡ Vẽ nhanh điểm nhiều</div>
+              <div>▦ Đổi 5 kiểu lưới</div><div>● Chỉnh độ dày nét bút</div>
+              <div>🔍− / 🔍+ Thu nhỏ / Phóng to</div><div>⛶ Thu phóng vừa hình vẽ</div>
+              <div>↺ Đặt lại góc nhìn 100%</div><div>🖼️ Bộ sưu tập bài vẽ</div>
+              <div>🧹 Xóa bảng</div><div>🔄 Chơi lại từ đầu</div>
+              <div>🔊 / 🔇 Âm thanh SFX</div><div>🇬🇧 / 🇻🇳 Đổi Anh / Việt</div>
+            </div>
+          </div>
+        `
+      }
+    };
+
+    function t(key) {
+      return I18N[state.lang][key];
+    }
+
+    function getShapeName(id, mergedCount = null) {
+      if (mergedCount !== null) return I18N[state.lang].mergedName(mergedCount);
+      return I18N[state.lang].shapes[id] || id;
+    }
+
+    function formatScore(score) {
+      const clamped = Math.max(0, Math.min(100, score));
+      const str = clamped.toFixed(5) + '%';
+      return state.lang === 'vi' ? str.replace('.', ',') : str;
+    }
+
+    function getEncouragingComment(score) {
+      if (score >= 99) return I18N[state.lang].ultraComment;
+      const idx = Math.min(19, Math.max(0, Math.floor(score / 5)));
+      return I18N[state.lang].comments[idx];
+    }
+
+    /* =========================================================================
+       2. CONSTANTS & STATE
+    ========================================================================= */
+    const PENCIL_COLORS = [
+      { name: 'Black', hex: '#111827' },
+      { name: 'Slate', hex: '#475569' },
+      { name: 'Dark Brown', hex: '#78350f' },
+      { name: 'Amber Brown', hex: '#b45309' },
+      { name: 'Crimson', hex: '#991b1b' },
+      { name: 'Red', hex: '#ef4444' },
+      { name: 'Rose', hex: '#f43f5e' },
+      { name: 'Deep Orange', hex: '#ea580c' },
+      { name: 'Orange', hex: '#f97316' },
+      { name: 'Amber', hex: '#f59e0b' },
+      { name: 'Yellow', hex: '#eab308' },
+      { name: 'Lime', hex: '#84cc16' },
+      { name: 'Green', hex: '#22c55e' },
+      { name: 'Emerald', hex: '#10b981' },
+      { name: 'Teal', hex: '#14b8a6' },
+      { name: 'Cyan', hex: '#06b6d4' },
+      { name: 'Sky', hex: '#0ea5e9' },
+      { name: 'Blue', hex: '#2563eb' },
+      { name: 'Indigo', hex: '#4f46e5' },
+      { name: 'Violet', hex: '#7c3aed' },
+      { name: 'Purple', hex: '#9333ea' },
+      { name: 'Fuchsia', hex: '#c026d3' },
+      { name: 'Pink', hex: '#ec4899' },
+      { name: 'Coral Pink', hex: '#fb7185' }
+    ];
+
+    const GRID_MODES = ['none', 'sq-line', 'tri-line', 'sq-dot', 'tri-dot'];
+
+    const MODE1_SHAPES = [
+      'circle', 'square', 'golden_rect', 'equi_tri',
+      'pentagon', 'star', 'trapezoid', 'right_tri'
+    ];
+
+    const MODE2_EASY = [
+      { id: 'circle', multiplier: 1 },
+      { id: 'square', multiplier: 1 },
+      { id: 'equi_tri', multiplier: 1 },
+      { id: 'golden_rect', multiplier: 1.5 },
+      { id: 'pentagon', multiplier: 1.5 }
+    ];
+
+    const MODE2_MEDIUM = [
+      { id: 'trapezoid', multiplier: 1.5 },
+      { id: 'right_trap', multiplier: 1.5 },
+      { id: 'parallelogram', multiplier: 1.5 },
+      { id: 'rhombus', multiplier: 1.5 },
+      { id: 'hexagon', multiplier: 1.5 },
+      { id: 'oval', multiplier: 1.5 },
+      { id: 'kite', multiplier: 1.5 },
+      { id: 'star', multiplier: 2 },
+      { id: 'octagon', multiplier: 2 },
+      { id: 'heart', multiplier: 2 },
+      { id: 'crescent', multiplier: 2.5 },
+      { id: 'arrow', multiplier: 2.5 }
+    ];
+
+    const state = {
+      lang: 'en', // Default English!
+      mode: 1,
+      gridIndex: 0,
+      brushColor: PENCIL_COLORS[17].hex,
+      brushSize: 12,
+      soundEnabled: true,
+
+      // Camera (World <-> Screen)
+      cam: { x: 0, y: 0, scale: 1 },
+      camAnim: null,
+      spaceDown: false,
+      isPanning: false,
+      panStart: null,
+      pointers: new Map(),
+      pinchStart: null,
+
+      // Mode 1
+      currentShapeId: 'circle',
+      personalBests: {},
+      lastResult: null, // { worldPts, idealPts, centerWorld, score, comment, shapeId }
+
+      // Drawing
+      isDrawing: false,
+      activePointerId: null,
+      rawPoints: [], // Stored in WORLD coordinates
+      autoClearTimer: null,
+
+      // Mode 2
+      m2Duration: 60,
+      m2Difficulty: 'easy',
+      m2Running: false,
+      m2TimeLeft: 60,
+      m2TimerInterval: null,
+      m2TotalScore: 0,
+      m2CurrentTarget: null,
+      m2SessionHistory: [],
+      m2LastTickSec: -1,
+
+      // Tally Animation
+      tallyTimer: null,
+      tallySkipping: false,
+
+      // Global History
+      history: []
+    };
+
+    /* =========================================================================
+       3. WEB AUDIO API SFX ENGINE
+    ========================================================================= */
+    let audioCtx = null;
+    function getAudioCtx() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+      return audioCtx;
+    }
+
+    function playTone(freq, duration, type = 'sine', volume = 0.13, delay = 0, slideTo = null) {
+      if (!state.soundEnabled) return;
+      const ctx = getAudioCtx();
+      if (!ctx) return;
+      try {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const now = ctx.currentTime + delay;
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(volume, now + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + duration + 0.02);
+      } catch (e) {}
+    }
+
+    const SFX = {
+      click: () => playTone(540, 0.06, 'sine', 0.09, 0, 720),
+      zoom: () => playTone(660, 0.05, 'triangle', 0.07, 0, 820),
+      swoosh: () => playTone(420, 0.14, 'triangle', 0.08, 0, 150),
+      boing: () => {
+        playTone(250, 0.13, 'sine', 0.11, 0, 165);
+        playTone(175, 0.14, 'triangle', 0.09, 0.07, 210);
+      },
+      pass: () => {
+        playTone(523.25, 0.11, 'sine', 0.12, 0);
+        playTone(659.25, 0.11, 'sine', 0.12, 0.06);
+        playTone(783.99, 0.2, 'sine', 0.13, 0.12);
+      },
+      highScore: () => {
+        [523.25, 659.25, 783.99, 1046.5].forEach((n, i) => playTone(n, 0.2, 'triangle', 0.13, i * 0.07));
+      },
+      ultraScore: () => {
+        [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98].forEach((n, i) => playTone(n, 0.22, 'sine', 0.14, i * 0.06));
+      },
+      tick: () => playTone(880, 0.05, 'square', 0.05, 0),
+      tallyCard: (index, isBonus) => {
+        // Ascending pentatonic scale per card
+        const scale = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51, 1567.98];
+        const base = scale[Math.min(index, scale.length - 1)];
+        playTone(base, 0.16, 'triangle', 0.13, 0);
+        if (isBonus) {
+          playTone(base * 1.25, 0.18, 'sine', 0.1, 0.05);
+          playTone(base * 1.5, 0.22, 'sine', 0.09, 0.1);
+        }
+      },
+      fanfare: () => {
+        const notes = [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5, 1318.5];
+        const delays = [0, 0.09, 0.18, 0.28, 0.42, 0.52, 0.64];
+        notes.forEach((n, i) => playTone(n, 0.28, 'triangle', 0.15, delays[i]));
+      }
+    };
+
+    /* =========================================================================
+       4. CONFETTI
+    ========================================================================= */
+    const confettiCanvas = document.getElementById('confettiCanvas');
+    const confettiCtx = confettiCanvas.getContext('2d');
+    let confettiParticles = [];
+    let confettiAnimId = null;
+
+    function launchConfetti(count = 70) {
+      const rect = confettiCanvas.getBoundingClientRect();
+      confettiCanvas.width = rect.width;
+      confettiCanvas.height = rect.height;
+      const colors = ['#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#ec4899'];
+      for (let i = 0; i < count; i++) {
+        confettiParticles.push({
+          x: rect.width * (0.2 + Math.random() * 0.6),
+          y: rect.height * 0.2,
+          vx: (Math.random() - 0.5) * 13,
+          vy: -4 - Math.random() * 8,
+          size: 6 + Math.random() * 6,
+          color: colors[Math.floor(Math.random() * colors.length)],
+          rot: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 0.25,
+          life: 1
+        });
+      }
+      if (!confettiAnimId) animateConfetti();
+    }
+
+    function animateConfetti() {
+      confettiCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+      for (let i = confettiParticles.length - 1; i >= 0; i--) {
+        const p = confettiParticles[i];
+        p.x += p.vx; p.y += p.vy; p.vy += 0.32; p.rot += p.vRot; p.life -= 0.012;
+        if (p.life <= 0 || p.y > confettiCanvas.height + 20) {
+          confettiParticles.splice(i, 1);
+          continue;
+        }
+        confettiCtx.save();
+        confettiCtx.globalAlpha = Math.max(0, p.life);
+        confettiCtx.translate(p.x, p.y);
+        confettiCtx.rotate(p.rot);
+        confettiCtx.fillStyle = p.color;
+        confettiCtx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+        confettiCtx.restore();
+      }
+      if (confettiParticles.length > 0) confettiAnimId = requestAnimationFrame(animateConfetti);
+      else confettiAnimId = null;
+    }
+
+    /* =========================================================================
+       5. GEOMETRY & SHAPE TEMPLATES
+    ========================================================================= */
+    const RESAMPLE_N = 128;
+
+    function pathLength(pts) {
+      let d = 0;
+      for (let i = 1; i < pts.length; i++) {
+        d += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+      }
+      return d;
+    }
+
+    function resamplePoints(pts, n = RESAMPLE_N) {
+      if (!pts || pts.length === 0) return [];
+      if (pts.length === 1) return Array.from({ length: n }, () => ({ x: pts[0].x, y: pts[0].y }));
+      const totalLen = pathLength(pts);
+      if (totalLen < 1e-6) return Array.from({ length: n }, () => ({ x: pts[0].x, y: pts[0].y }));
+
+      const step = totalLen / (n - 1);
+      const out = [{ x: pts[0].x, y: pts[0].y }];
+      let accum = 0;
+      let prev = pts[0];
+
+      for (let i = 1; i < pts.length; i++) {
+        let curr = pts[i];
+        let segLen = Math.hypot(curr.x - prev.x, curr.y - prev.y);
+        while (accum + segLen >= step && out.length < n) {
+          const t = (step - accum) / segLen;
+          const np = { x: prev.x + t * (curr.x - prev.x), y: prev.y + t * (curr.y - prev.y) };
+          out.push(np);
+          prev = np;
+          segLen = Math.hypot(curr.x - prev.x, curr.y - prev.y);
+          accum = 0;
+        }
+        accum += segLen;
+        prev = curr;
+      }
+      while (out.length < n) out.push({ x: pts[pts.length - 1].x, y: pts[pts.length - 1].y });
+      return out;
+    }
+
+    function normalizeShape(pts) {
+      let cx = 0, cy = 0;
+      for (const p of pts) { cx += p.x; cy += p.y; }
+      cx /= pts.length; cy /= pts.length;
+      let sumSq = 0;
+      const centered = pts.map(p => {
+        const dx = p.x - cx, dy = p.y - cy;
+        sumSq += dx * dx + dy * dy;
+        return { x: dx, y: dy };
+      });
+      const rms = Math.sqrt(sumSq / pts.length) || 1;
+      return { points: centered.map(p => ({ x: p.x / rms, y: p.y / rms })), cx, cy, rms };
+    }
+
+    function getBounds(pts) {
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const p of pts) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+      return { minX, maxX, minY, maxY, w: maxX - minX, h: maxY - minY, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 };
+    }
+
+    function polygonToClosedPoints(vertices) {
+      const pts = vertices.map(v => ({ x: v[0], y: v[1] }));
+      pts.push({ x: vertices[0][0], y: vertices[0][1] });
+      return resamplePoints(pts, RESAMPLE_N);
+    }
+
+    function regularPolygon(sides, startAngle = -Math.PI / 2) {
+      const verts = [];
+      for (let i = 0; i < sides; i++) {
+        const a = startAngle + (i * 2 * Math.PI) / sides;
+        verts.push([Math.cos(a), Math.sin(a)]);
+      }
+      return polygonToClosedPoints(verts);
+    }
+
+    function getShapeTemplatePoints(id) {
+      const PHI = 1.61803398875;
+      switch (id) {
+        case 'circle': {
+          const pts = [];
+          for (let i = 0; i <= RESAMPLE_N; i++) {
+            const a = (i / RESAMPLE_N) * Math.PI * 2;
+            pts.push({ x: Math.cos(a), y: Math.sin(a) });
+          }
+          return resamplePoints(pts, RESAMPLE_N);
+        }
+        case 'square': return polygonToClosedPoints([[-1, -1], [1, -1], [1, 1], [-1, 1]]);
+        case 'golden_rect': return polygonToClosedPoints([[-PHI, -1], [PHI, -1], [PHI, 1], [-PHI, 1]]);
+        case 'equi_tri': return regularPolygon(3, -Math.PI / 2);
+        case 'pentagon': return regularPolygon(5, -Math.PI / 2);
+        case 'hexagon': return regularPolygon(6, -Math.PI / 2);
+        case 'octagon': return regularPolygon(8, -Math.PI / 8);
+        case 'star': {
+          const verts = [];
+          for (let i = 0; i < 10; i++) {
+            const r = i % 2 === 0 ? 1 : 0.4;
+            const a = -Math.PI / 2 + (i * Math.PI) / 5;
+            verts.push([Math.cos(a) * r, Math.sin(a) * r]);
+          }
+          return polygonToClosedPoints(verts);
+        }
+        case 'trapezoid': return polygonToClosedPoints([[-0.6, -0.7], [0.6, -0.7], [1.1, 0.7], [-1.1, 0.7]]);
+        case 'right_trap': return polygonToClosedPoints([[-0.9, -0.7], [0.4, -0.7], [1.0, 0.7], [-0.9, 0.7]]);
+        case 'right_tri': return polygonToClosedPoints([[-0.85, -0.85], [-0.85, 0.85], [0.95, 0.85]]);
+        case 'parallelogram': return polygonToClosedPoints([[-0.65, -0.65], [1.05, -0.65], [0.65, 0.65], [-1.05, 0.65]]);
+        case 'rhombus': return polygonToClosedPoints([[0, -1.1], [0.78, 0], [0, 1.1], [-0.78, 0]]);
+        case 'kite': return polygonToClosedPoints([[0, -1.15], [0.75, -0.25], [0, 1.15], [-0.75, -0.25]]);
+        case 'oval': {
+          const pts = [];
+          for (let i = 0; i <= RESAMPLE_N; i++) {
+            const a = (i / RESAMPLE_N) * Math.PI * 2;
+            pts.push({ x: Math.cos(a) * 1.45, y: Math.sin(a) * 0.85 });
+          }
+          return resamplePoints(pts, RESAMPLE_N);
+        }
+        case 'heart': {
+          const pts = [];
+          for (let i = 0; i <= RESAMPLE_N; i++) {
+            const t = (i / RESAMPLE_N) * Math.PI * 2;
+            const x = 16 * Math.pow(Math.sin(t), 3);
+            const y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+            pts.push({ x, y });
+          }
+          return resamplePoints(pts, RESAMPLE_N);
+        }
+        case 'crescent': {
+          const pts = [];
+          for (let i = 0; i <= 64; i++) {
+            const a = -Math.PI * 0.72 + (i / 64) * Math.PI * 1.44;
+            pts.push({ x: Math.cos(a), y: Math.sin(a) });
+          }
+          for (let i = 64; i >= 0; i--) {
+            const a = -Math.PI * 0.62 + (i / 64) * Math.PI * 1.24;
+            pts.push({ x: 0.38 + Math.cos(a) * 0.78, y: Math.sin(a) * 0.78 });
+          }
+          pts.push(pts[0]);
+          return resamplePoints(pts, RESAMPLE_N);
+        }
+        case 'arrow':
+          return polygonToClosedPoints([
+            [-1.0, -0.35], [0.1, -0.35], [0.1, -0.82],
+            [1.05, 0], [0.1, 0.82], [0.1, 0.35], [-1.0, 0.35]
+          ]);
+        default: return getShapeTemplatePoints('circle');
+      }
+    }
+
+    /* =========================================================================
+       6. MERGED CHALLENGE SILHOUETTE GENERATOR
+    ========================================================================= */
+    function drawPrimitiveOnMask(c, prim) {
+      c.save();
+      c.translate(prim.x, prim.y);
+      c.rotate(prim.rot);
+      c.beginPath();
+      if (prim.type === 'circle') {
+        c.arc(0, 0, prim.r, 0, Math.PI * 2);
+      } else if (prim.type === 'square') {
+        c.rect(-prim.r, -prim.r, prim.r * 2, prim.r * 2);
+      } else if (prim.type === 'rect') {
+        c.rect(-prim.r * 1.35, -prim.r * 0.78, prim.r * 2.7, prim.r * 1.56);
+      } else if (prim.type === 'triangle' || prim.type === 'pentagon' || prim.type === 'hexagon') {
+        const sides = prim.type === 'triangle' ? 3 : prim.type === 'pentagon' ? 5 : 6;
+        const mult = sides === 3 ? 1.28 : 1.1;
+        for (let i = 0; i < sides; i++) {
+          const a = -Math.PI / 2 + (i * 2 * Math.PI) / sides;
+          const px = Math.cos(a) * prim.r * mult;
+          const py = Math.sin(a) * prim.r * mult;
+          if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
+        }
+        c.closePath();
+      }
+      c.fill();
+      c.restore();
+    }
+
+    function traceOuterContour(mask, w, h) {
+      let startX = -1, startY = -1;
+      outer: for (let y = 1; y < h - 1; y++) {
+        for (let x = 1; x < w - 1; x++) {
+          if (mask[y * w + x] === 1) { startX = x; startY = y; break outer; }
+        }
+      }
+      if (startX === -1) return null;
+      const dx = [-1, -1, 0, 1, 1, 1, 0, -1];
+      const dy = [0, -1, -1, -1, 0, 1, 1, 1];
+      const contour = [];
+      let cx = startX, cy = startY, backDir = 0;
+      for (let step = 0; step < w * h; step++) {
+        contour.push({ x: cx, y: cy });
+        let found = false;
+        const startDir = (backDir + 1) % 8;
+        for (let i = 0; i < 8; i++) {
+          const dir = (startDir + i) % 8;
+          const nx = cx + dx[dir], ny = cy + dy[dir];
+          if (nx >= 0 && nx < w && ny >= 0 && ny < h && mask[ny * w + nx] === 1) {
+            cx = nx; cy = ny; backDir = (dir + 4) % 8; found = true; break;
+          }
+        }
+        if (!found || (cx === startX && cy === startY && step > 10)) break;
+      }
+      if (contour.length < 20) return null;
+      let pts = contour;
+      for (let pass = 0; pass < 2; pass++) {
+        const next = [];
+        for (let i = 0; i < pts.length; i++) {
+          const p0 = pts[(i - 1 + pts.length) % pts.length];
+          const p1 = pts[i];
+          const p2 = pts[(i + 1) % pts.length];
+          next.push({ x: (p0.x + p1.x * 2 + p2.x) / 4, y: (p0.y + p1.y * 2 + p2.y) / 4 });
+        }
+        pts = next;
+      }
+      pts.push(pts[0]);
+      return resamplePoints(pts, RESAMPLE_N);
+    }
+
+    function generateMergedChallengeShape() {
+      const W = 160, H = 160;
+      const offU = document.createElement('canvas'); offU.width = W; offU.height = H;
+      const ctxU = offU.getContext('2d');
+      const offS = document.createElement('canvas'); offS.width = W; offS.height = H;
+      const ctxS = offS.getContext('2d');
+
+      const numShapes = [2, 2, 3, 3, 4][Math.floor(Math.random() * 5)];
+      const types = ['circle', 'square', 'rect', 'triangle', 'pentagon', 'hexagon'];
+      const placed = [];
+
+      const first = {
+        type: types[Math.floor(Math.random() * types.length)],
+        x: W * 0.5 + (Math.random() - 0.5) * 14,
+        y: H * 0.5 + (Math.random() - 0.5) * 14,
+        r: 26 + Math.random() * 10,
+        rot: (Math.random() - 0.5) * 0.5
+      };
+      placed.push(first);
+      ctxU.fillStyle = '#000';
+      drawPrimitiveOnMask(ctxU, first);
+
+      for (let k = 1; k < numShapes; k++) {
+        const unionData = ctxU.getImageData(0, 0, W, H).data;
+        let accepted = null;
+        for (let attempt = 0; attempt < 45; attempt++) {
+          const anchor = placed[Math.floor(Math.random() * placed.length)];
+          const angle = Math.random() * Math.PI * 2;
+          const r = 22 + Math.random() * 10;
+          const dist = (anchor.r + r) * (0.46 + Math.random() * 0.34);
+          const cand = {
+            type: types[Math.floor(Math.random() * types.length)],
+            x: anchor.x + Math.cos(angle) * dist,
+            y: anchor.y + Math.sin(angle) * dist,
+            r,
+            rot: (Math.random() - 0.5) * 0.8
+          };
+          if (cand.x < 34 || cand.x > W - 34 || cand.y < 34 || cand.y > H - 34) continue;
+          ctxS.clearRect(0, 0, W, H);
+          ctxS.fillStyle = '#000';
+          drawPrimitiveOnMask(ctxS, cand);
+          const singleData = ctxS.getImageData(0, 0, W, H).data;
+          let singleArea = 0, overlapArea = 0;
+          for (let p = 3; p < singleData.length; p += 4) {
+            if (singleData[p] > 128) {
+              singleArea++;
+              if (unionData[p] > 128) overlapArea++;
+            }
+          }
+          if (singleArea === 0) continue;
+          const ratio = overlapArea / singleArea;
+          if (ratio >= 0.25 && ratio <= 0.55) { accepted = cand; break; }
+        }
+        if (accepted) {
+          placed.push(accepted);
+          drawPrimitiveOnMask(ctxU, accepted);
+        }
+      }
+
+      const finalData = ctxU.getImageData(0, 0, W, H).data;
+      const mask = new Uint8Array(W * H);
+      for (let i = 0; i < W * H; i++) mask[i] = finalData[i * 4 + 3] > 128 ? 1 : 0;
+      const contour = traceOuterContour(mask, W, H);
+      const count = placed.length;
+      return {
+        id: 'merged_' + Date.now(),
+        mergedCount: count,
+        multiplier: count >= 3 ? 3 : 2,
+        points: contour || getShapeTemplatePoints('heart'),
+        isMerged: true
+      };
+    }
+
+    /* =========================================================================
+       7. PRECISION GEOMETRIC SCORING ENGINE
+    ========================================================================= */
+    function evaluateCircle(rawPts) {
+      const resampled = resamplePoints(rawPts, RESAMPLE_N);
+      let cx = 0, cy = 0;
+      for (const p of resampled) { cx += p.x; cy += p.y; }
+      cx /= resampled.length; cy /= resampled.length;
+
+      const radii = resampled.map(p => Math.hypot(p.x - cx, p.y - cy));
+      const meanR = radii.reduce((a, b) => a + b, 0) / radii.length;
+      if (meanR < 8) return { score: 0, idealPoints: [], center: { x: cx, y: cy } };
+
+      let varSum = 0;
+      for (const r of radii) varSum += Math.pow((r - meanR) / meanR, 2);
+      const radialRMS = Math.sqrt(varSum / radii.length);
+
+      const startEndDist = Math.hypot(rawPts[0].x - rawPts[rawPts.length - 1].x, rawPts[0].y - rawPts[rawPts.length - 1].y);
+      const closureErr = Math.max(0, (startEndDist / meanR) - 0.14);
+
+      let totalAngle = 0;
+      for (let i = 1; i < resampled.length; i++) {
+        const a1 = Math.atan2(resampled[i - 1].y - cy, resampled[i - 1].x - cx);
+        const a2 = Math.atan2(resampled[i].y - cy, resampled[i].x - cx);
+        let da = a2 - a1;
+        while (da > Math.PI) da -= Math.PI * 2;
+        while (da < -Math.PI) da += Math.PI * 2;
+        totalAngle += da;
+      }
+      const sweepRatio = Math.abs(totalAngle) / (Math.PI * 2);
+      const sweepErr = Math.abs(1 - sweepRatio);
+
+      const combinedErr = radialRMS * 1.95 + closureErr * 0.42 + sweepErr * 0.72;
+      let score = 100 * Math.exp(-combinedErr * 2.15);
+      if (sweepRatio < 0.55) score *= sweepRatio;
+      score = Math.max(0, Math.min(100, score));
+
+      const idealPoints = [];
+      for (let i = 0; i <= 96; i++) {
+        const a = (i / 96) * Math.PI * 2;
+        idealPoints.push({ x: cx + Math.cos(a) * meanR, y: cy + Math.sin(a) * meanR });
+      }
+      return { score, idealPoints, center: { x: cx, y: cy } };
+    }
+
+    function bidirectionalChamfer(ptsA, ptsB) {
+      let sumA = 0, sumB = 0;
+      for (let i = 0; i < ptsA.length; i += 2) {
+        const a = ptsA[i]; let minD = Infinity;
+        for (let j = 0; j < ptsB.length; j += 2) {
+          const d = (a.x - ptsB[j].x) ** 2 + (a.y - ptsB[j].y) ** 2;
+          if (d < minD) minD = d;
+        }
+        sumA += Math.sqrt(minD);
+      }
+      for (let j = 0; j < ptsB.length; j += 2) {
+        const b = ptsB[j]; let minD = Infinity;
+        for (let i = 0; i < ptsA.length; i += 2) {
+          const d = (b.x - ptsA[i].x) ** 2 + (b.y - ptsA[i].y) ** 2;
+          if (d < minD) minD = d;
+        }
+        sumB += Math.sqrt(minD);
+      }
+      const count = Math.ceil(ptsA.length / 2);
+      return (sumA / count + sumB / count) * 0.5;
+    }
+
+    function rotatePoints(pts, angle, mirrorX = false) {
+      const c = Math.cos(angle), s = Math.sin(angle);
+      return pts.map(p => {
+        const x = mirrorX ? -p.x : p.x, y = p.y;
+        return { x: x * c - y * s, y: x * s + y * c };
+      });
+    }
+
+    function evaluateGeneralShape(rawPts, templatePts, options = {}) {
+      const { allowFullRotation = true, allowMirror = false } = options;
+      const resampledUser = resamplePoints(rawPts, RESAMPLE_N);
+      const normUser = normalizeShape(resampledUser);
+      if (normUser.rms < 8) return { score: 0, idealPoints: [], center: { x: normUser.cx, y: normUser.cy } };
+
+      const normTpl = normalizeShape(resamplePoints(templatePts, RESAMPLE_N));
+      let bestDist = Infinity, bestAngle = 0, bestMirror = false;
+
+      const mirrorModes = allowMirror ? [false, true] : [false];
+      const angleSteps = allowFullRotation ? 36 : 9;
+      const minA = allowFullRotation ? 0 : -0.35;
+      const maxA = allowFullRotation ? Math.PI * 2 : 0.35;
+
+      for (const mir of mirrorModes) {
+        for (let i = 0; i < angleSteps; i++) {
+          const a = minA + (i / angleSteps) * (maxA - minA);
+          const d = bidirectionalChamfer(normUser.points, rotatePoints(normTpl.points, a, mir));
+          if (d < bestDist) { bestDist = d; bestAngle = a; bestMirror = mir; }
+        }
+      }
+
+      const fineSpan = (maxA - minA) / angleSteps;
+      for (let i = -6; i <= 6; i++) {
+        const a = bestAngle + (i / 6) * fineSpan;
+        const d = bidirectionalChamfer(normUser.points, rotatePoints(normTpl.points, a, bestMirror));
+        if (d < bestDist) { bestDist = d; bestAngle = a; }
+      }
+
+      const startEndDist = Math.hypot(rawPts[0].x - rawPts[rawPts.length - 1].x, rawPts[0].y - rawPts[rawPts.length - 1].y);
+      const closureErr = Math.max(0, (startEndDist / normUser.rms) - 0.22);
+      const lenRatioErr = Math.abs(1 - pathLength(normUser.points) / (pathLength(normTpl.points) || 1));
+
+      const totalErr = bestDist * 2.35 + closureErr * 0.35 + Math.max(0, lenRatioErr - 0.12) * 0.55;
+      const score = Math.max(0, Math.min(100, 100 * Math.exp(-totalErr * 1.85)));
+
+      const bestNormIdeal = rotatePoints(normTpl.points, bestAngle, bestMirror);
+      const idealPoints = bestNormIdeal.map(p => ({
+        x: normUser.cx + p.x * normUser.rms,
+        y: normUser.cy + p.y * normUser.rms
+      }));
+      return { score, idealPoints, center: { x: normUser.cx, y: normUser.cy } };
+    }
+
+    function evaluateDrawing(rawPts, shapeId, customTemplate = null, isMerged = false) {
+      if (!rawPts || rawPts.length < 8 || pathLength(rawPts) < 25) {
+        return { score: 0, idealPoints: [], center: { x: 0, y: 0 } };
+      }
+      if (shapeId === 'circle' && !isMerged) return evaluateCircle(rawPts);
+      const tpl = customTemplate || getShapeTemplatePoints(shapeId);
+      const allowMirror = ['right_tri', 'right_trap', 'parallelogram', 'crescent', 'arrow'].includes(shapeId);
+      return evaluateGeneralShape(rawPts, tpl, { allowFullRotation: !isMerged, allowMirror });
+    }
+
+    /* =========================================================================
+       8. CAMERA (ZOOM & PAN) + CANVAS RENDERING
+    ========================================================================= */
+    const canvasWrapper = document.getElementById('canvasWrapper');
+    const drawCanvas = document.getElementById('drawCanvas');
+    const ctx = drawCanvas.getContext('2d');
+    let canvasW = 0, canvasH = 0, dpr = 1;
+
+    function screenToWorld(sx, sy) {
+      return {
+        x: (sx - state.cam.x) / state.cam.scale,
+        y: (sy - state.cam.y) / state.cam.scale
+      };
+    }
+
+    function worldToScreen(wx, wy) {
+      return {
+        x: wx * state.cam.scale + state.cam.x,
+        y: wy * state.cam.scale + state.cam.y
+      };
+    }
+
+    function updateZoomBadge() {
+      document.getElementById('zoomBadge').textContent = Math.round(state.cam.scale * 100) + '%';
+    }
+
+    function animateCameraTo(targetX, targetY, targetScale, duration = 260) {
+      if (state.camAnim) cancelAnimationFrame(state.camAnim);
+      const startX = state.cam.x, startY = state.cam.y, startS = state.cam.scale;
+      const t0 = performance.now();
+      function step(now) {
+        const u = Math.min(1, (now - t0) / duration);
+        const ease = 1 - Math.pow(1 - u, 3);
+        state.cam.x = startX + (targetX - startX) * ease;
+        state.cam.y = startY + (targetY - startY) * ease;
+        state.cam.scale = startS + (targetScale - startS) * ease;
+        updateZoomBadge();
+        renderCanvas();
+        updateCenterBadgePosition();
+        if (u < 1) state.camAnim = requestAnimationFrame(step);
+        else state.camAnim = null;
+      }
+      state.camAnim = requestAnimationFrame(step);
+    }
+
+    function zoomBy(factor, pivotSx = canvasW / 2, pivotSy = canvasH / 2) {
+      SFX.zoom();
+      const newScale = Math.max(0.4, Math.min(3.5, state.cam.scale * factor));
+      const wx = (pivotSx - state.cam.x) / state.cam.scale;
+      const wy = (pivotSy - state.cam.y) / state.cam.scale;
+      const newX = pivotSx - wx * newScale;
+      const newY = pivotSy - wy * newScale;
+      animateCameraTo(newX, newY, newScale, 180);
+    }
+
+    function resetCameraView() {
+      SFX.zoom();
+      animateCameraTo(0, 0, 1, 240);
+    }
+
+    function fitToDrawnShape() {
+      const pts = state.rawPoints.length > 4 ? state.rawPoints : (state.lastResult ? state.lastResult.worldPts : []);
+      if (!pts || pts.length < 3) { resetCameraView(); return; }
+      SFX.zoom();
+      const b = getBounds(pts);
+      const padX = Math.max(90, canvasW * 0.18);
+      const padY = Math.max(100, canvasH * 0.22);
+      const targetScale = Math.max(0.4, Math.min(3.2, Math.min((canvasW - padX * 2) / Math.max(30, b.w), (canvasH - padY * 2) / Math.max(30, b.h))));
+      const targetX = canvasW / 2 - b.cx * targetScale;
+      const targetY = (canvasH - 40) / 2 - b.cy * targetScale;
+      animateCameraTo(targetX, targetY, targetScale, 300);
+    }
+
+    function resizeCanvas() {
+      const rect = canvasWrapper.getBoundingClientRect();
+      canvasW = rect.width;
+      canvasH = rect.height;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      drawCanvas.width = Math.floor(canvasW * dpr);
+      drawCanvas.height = Math.floor(canvasH * dpr);
+      renderCanvas();
+      updateCenterBadgePosition();
+    }
+
+    function drawWorldGrid(c, gridId) {
+      c.save();
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      c.fillStyle = '#ffffff';
+      c.fillRect(0, 0, canvasW, canvasH);
+      if (gridId === 'none') { c.restore(); return; }
+
+      // Transform into world space
+      c.translate(state.cam.x, state.cam.y);
+      c.scale(state.cam.scale, state.cam.scale);
+
+      const tl = screenToWorld(0, 0);
+      const br = screenToWorld(canvasW, canvasH);
+      const invS = 1 / state.cam.scale;
+
+      if (gridId === 'sq-line') {
+        const step = 36;
+        const sx = Math.floor(tl.x / step) * step;
+        const sy = Math.floor(tl.y / step) * step;
+        c.strokeStyle = '#e2e8f0';
+        c.lineWidth = Math.max(0.6, invS);
+        c.beginPath();
+        for (let x = sx; x <= br.x + step; x += step) { c.moveTo(x, tl.y); c.lineTo(x, br.y); }
+        for (let y = sy; y <= br.y + step; y += step) { c.moveTo(tl.x, y); c.lineTo(br.x, y); }
+        c.stroke();
+      } else if (gridId === 'sq-dot') {
+        const step = 36;
+        const sx = Math.floor(tl.x / step) * step;
+        const sy = Math.floor(tl.y / step) * step;
+        c.fillStyle = '#cbd5e1';
+        const r = Math.max(1.5, 2.2 * invS);
+        for (let x = sx; x <= br.x + step; x += step) {
+          for (let y = sy; y <= br.y + step; y += step) {
+            c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+          }
+        }
+      } else if (gridId === 'tri-line') {
+        const s = 44;
+        const rowH = s * Math.sqrt(3) / 2;
+        const sy = Math.floor(tl.y / rowH) * rowH;
+        c.strokeStyle = '#e2e8f0';
+        c.lineWidth = Math.max(0.6, invS);
+        c.beginPath();
+        for (let y = sy; y <= br.y + rowH; y += rowH) { c.moveTo(tl.x, y); c.lineTo(br.x, y); }
+        const hSpan = (br.y - tl.y) / Math.sqrt(3);
+        const startX = Math.floor((tl.x - hSpan) / s) * s - s;
+        const endX = br.x + hSpan + s;
+        for (let x = startX; x <= endX; x += s) {
+          c.moveTo(x, tl.y); c.lineTo(x + hSpan, br.y);
+          c.moveTo(x, tl.y); c.lineTo(x - hSpan, br.y);
+        }
+        c.stroke();
+      } else if (gridId === 'tri-dot') {
+        const s = 40;
+        const rowH = s * Math.sqrt(3) / 2;
+        const startRow = Math.floor(tl.y / rowH);
+        const endRow = Math.ceil(br.y / rowH);
+        c.fillStyle = '#cbd5e1';
+        const r = Math.max(1.6, 2.3 * invS);
+        for (let row = startRow; row <= endRow; row++) {
+          const y = row * rowH;
+          const offset = (Math.abs(row) % 2 === 0) ? 0 : s / 2;
+          const startX = Math.floor((tl.x - offset) / s) * s + offset;
+          for (let x = startX; x <= br.x + s; x += s) {
+            c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+          }
+        }
+      }
+      c.restore();
+    }
+
+    function drawSmoothStroke(c, pts, color, width) {
+      if (!pts || pts.length === 0) return;
+      c.save();
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      c.strokeStyle = color;
+      c.lineWidth = width;
+      c.beginPath();
+      c.moveTo(pts[0].x, pts[0].y);
+      if (pts.length === 1) {
+        c.lineTo(pts[0].x + 0.1, pts[0].y + 0.1);
+      } else {
+        for (let i = 1; i < pts.length - 1; i++) {
+          const mx = (pts[i].x + pts[i + 1].x) / 2;
+          const my = (pts[i].y + pts[i + 1].y) / 2;
+          c.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
+        }
+        c.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+      }
+      c.stroke();
+      c.restore();
+    }
+
+    function drawIdealGhost(c, pts, lineWidth = 3) {
+      if (!pts || pts.length < 3) return;
+      c.save();
+      c.strokeStyle = 'rgba(37, 99, 235, 0.42)';
+      c.lineWidth = lineWidth;
+      c.setLineDash([8, 6]);
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      c.beginPath();
+      c.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) c.lineTo(pts[i].x, pts[i].y);
+      c.closePath();
+      c.stroke();
+      c.restore();
+    }
+
+    function renderCanvas() {
+      drawWorldGrid(ctx, GRID_MODES[state.gridIndex]);
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.translate(state.cam.x, state.cam.y);
+      ctx.scale(state.cam.scale, state.cam.scale);
+
+      if (state.lastResult && state.lastResult.idealPts) {
+        drawIdealGhost(ctx, state.lastResult.idealPts, 3 / state.cam.scale);
+      }
+      const ptsToDraw = state.rawPoints.length > 0 ? state.rawPoints : (state.lastResult ? state.lastResult.worldPts : []);
+      if (ptsToDraw.length > 0) {
+        drawSmoothStroke(ctx, ptsToDraw, state.brushColor, state.brushSize);
+      }
+      ctx.restore();
+    }
+
+    function updateCenterBadgePosition() {
+      const badge = document.getElementById('shapeCenterBadge');
+      if (badge.classList.contains('hidden') || !state.lastResult || !state.lastResult.centerWorld) return;
+      const sc = worldToScreen(state.lastResult.centerWorld.x, state.lastResult.centerWorld.y);
+      badge.style.left = Math.max(70, Math.min(canvasW - 70, sc.x)) + 'px';
+      badge.style.top = Math.max(60, Math.min(canvasH - 90, sc.y)) + 'px';
+    }
+
+    /* =========================================================================
+       9. PADDED & UNCLIPPED CROPPED CANVAS RENDERER (FOR GAME CARDS & GALLERY)
+    ========================================================================= */
+    function renderCroppedCardCanvas(canvasEl, userPts, idealPts, color, strokeWidth = 10) {
+      const dprCard = Math.min(window.devicePixelRatio || 1, 2);
+      const cssW = canvasEl.clientWidth || 180;
+      const cssH = canvasEl.clientHeight || 120;
+      canvasEl.width = Math.floor(cssW * dprCard);
+      canvasEl.height = Math.floor(cssH * dprCard);
+      const c = canvasEl.getContext('2d');
+      c.setTransform(dprCard, 0, 0, dprCard, 0, 0);
+
+      c.fillStyle = '#ffffff';
+      c.fillRect(0, 0, cssW, cssH);
+
+      const allPts = [...userPts, ...(idealPts || [])];
+      if (allPts.length < 2) return;
+
+      const b = getBounds(allPts);
+      const bw = Math.max(12, b.w);
+      const bh = Math.max(12, b.h);
+      // Generous 20% padding on all sides so strokes are NEVER clipped
+      const padX = cssW * 0.2;
+      const padY = cssH * 0.2;
+      const scale = Math.min((cssW - padX * 2) / bw, (cssH - padY * 2) / bh);
+      const ox = (cssW - bw * scale) / 2 - b.minX * scale;
+      const oy = (cssH - bh * scale) / 2 - b.minY * scale;
+
+      const mapPt = p => ({ x: p.x * scale + ox, y: p.y * scale + oy });
+
+      if (idealPts && idealPts.length > 2) {
+        c.save();
+        c.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+        c.lineWidth = 2;
+        c.setLineDash([5, 4]);
+        c.beginPath();
+        const m0 = mapPt(idealPts[0]);
+        c.moveTo(m0.x, m0.y);
+        for (let i = 1; i < idealPts.length; i++) {
+          const mp = mapPt(idealPts[i]);
+          c.lineTo(mp.x, mp.y);
+        }
+        c.closePath();
+        c.stroke();
+        c.restore();
+      }
+
+      const mappedUser = userPts.map(mapPt);
+      const scaledLine = Math.max(3, Math.min(8, strokeWidth * scale * 0.9));
+      drawSmoothStroke(c, mappedUser, color, scaledLine);
+    }
+
+    /* =========================================================================
+       10. POINTER, WHEEL, PINCH-ZOOM & PAN EVENTS
+    ========================================================================= */
+    function getScreenPos(e) {
+      const rect = drawCanvas.getBoundingClientRect();
+      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' && !e.repeat) {
+        state.spaceDown = true;
+        drawCanvas.classList.add('panning');
+      }
+    });
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'Space') {
+        state.spaceDown = false;
+        if (!state.isPanning) drawCanvas.classList.remove('panning');
+      }
+    });
+
+    drawCanvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const sp = getScreenPos(e);
+      const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+      const newScale = Math.max(0.4, Math.min(3.5, state.cam.scale * factor));
+      const wx = (sp.x - state.cam.x) / state.cam.scale;
+      const wy = (sp.y - state.cam.y) / state.cam.scale;
+      state.cam.scale = newScale;
+      state.cam.x = sp.x - wx * newScale;
+      state.cam.y = sp.y - wy * newScale;
+      updateZoomBadge();
+      renderCanvas();
+      updateCenterBadgePosition();
+    }, { passive: false });
+
+    drawCanvas.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      getAudioCtx();
+      const sp = getScreenPos(e);
+      state.pointers.set(e.pointerId, sp);
+
+      // Two-finger pinch zoom / pan
+      if (state.pointers.size === 2) {
+        state.isDrawing = false;
+        state.activePointerId = null;
+        const pts = Array.from(state.pointers.values());
+        state.pinchStart = {
+          dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y),
+          mid: { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 },
+          camX: state.cam.x, camY: state.cam.y, camScale: state.cam.scale
+        };
+        return;
+      }
+
+      // Middle click or Space+Drag panning
+      if (e.button === 1 || state.spaceDown) {
+        state.isPanning = true;
+        state.panStart = { sx: sp.x, sy: sp.y, camX: state.cam.x, camY: state.cam.y };
+        drawCanvas.setPointerCapture(e.pointerId);
+        drawCanvas.classList.add('panning');
+        return;
+      }
+
+      if (state.mode === 2 && !state.m2Running) return;
+      if (state.isDrawing) return;
+
+      if (state.autoClearTimer) {
+        clearTimeout(state.autoClearTimer);
+        state.autoClearTimer = null;
+      }
+
+      drawCanvas.setPointerCapture(e.pointerId);
+      state.isDrawing = true;
+      state.activePointerId = e.pointerId;
+      state.lastResult = null;
+      state.rawPoints = [screenToWorld(sp.x, sp.y)];
+      document.getElementById('shapeCenterBadge').classList.add('hidden');
+      renderCanvas();
+    });
+
+    drawCanvas.addEventListener('pointermove', (e) => {
+      const sp = getScreenPos(e);
+      if (state.pointers.has(e.pointerId)) state.pointers.set(e.pointerId, sp);
+
+      // Handle 2-finger pinch
+      if (state.pointers.size === 2 && state.pinchStart) {
+        e.preventDefault();
+        const pts = Array.from(state.pointers.values());
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+        const newScale = Math.max(0.4, Math.min(3.5, state.pinchStart.camScale * (dist / (state.pinchStart.dist || 1))));
+        const wx = (state.pinchStart.mid.x - state.pinchStart.camX) / state.pinchStart.camScale;
+        const wy = (state.pinchStart.mid.y - state.pinchStart.camY) / state.pinchStart.camScale;
+        state.cam.scale = newScale;
+        state.cam.x = mid.x - wx * newScale;
+        state.cam.y = mid.y - wy * newScale;
+        updateZoomBadge();
+        renderCanvas();
+        updateCenterBadgePosition();
+        return;
+      }
+
+      // Handle Panning
+      if (state.isPanning && state.panStart) {
+        e.preventDefault();
+        state.cam.x = state.panStart.camX + (sp.x - state.panStart.sx);
+        state.cam.y = state.panStart.camY + (sp.y - state.panStart.sy);
+        renderCanvas();
+        updateCenterBadgePosition();
+        return;
+      }
+
+      // Handle Drawing
+      if (!state.isDrawing || e.pointerId !== state.activePointerId) return;
+      e.preventDefault();
+      const wp = screenToWorld(sp.x, sp.y);
+      const last = state.rawPoints[state.rawPoints.length - 1];
+      if (Math.hypot(wp.x - last.x, wp.y - last.y) >= 2.2 / state.cam.scale) {
+        state.rawPoints.push(wp);
+        renderCanvas();
+      }
+    });
+
+    function finishPointer(e) {
+      state.pointers.delete(e.pointerId);
+      if (state.pointers.size < 2) state.pinchStart = null;
+
+      if (state.isPanning) {
+        state.isPanning = false;
+        state.panStart = null;
+        if (!state.spaceDown) drawCanvas.classList.remove('panning');
+        return;
+      }
+
+      if (!state.isDrawing || e.pointerId !== state.activePointerId) return;
+      e.preventDefault();
+      state.isDrawing = false;
+      state.activePointerId = null;
+
+      if (state.rawPoints.length < 6 || pathLength(state.rawPoints) < 25) {
+        state.rawPoints = [];
+        renderCanvas();
+        return;
+      }
+
+      if (state.mode === 1) handleMode1Score();
+      else if (state.mode === 2 && state.m2Running) handleMode2Score();
+    }
+
+    drawCanvas.addEventListener('pointerup', finishPointer);
+    drawCanvas.addEventListener('pointercancel', finishPointer);
+
+    /* =========================================================================
+       11. MODE 1: PRACTICE SCORING & CENTER-OF-SHAPE + CORNER DISPLAY
+    ========================================================================= */
+    function showCenterScoreBadge(centerWorld, mainText, subText = null, style = 'blue', wobble = false) {
+      const badge = document.getElementById('shapeCenterBadge');
+      const pill = document.getElementById('shapeCenterPill');
+      const scoreEl = document.getElementById('shapeCenterScore');
+      const subEl = document.getElementById('shapeCenterSub');
+
+      scoreEl.textContent = mainText;
+      if (subText) {
+        subEl.textContent = subText;
+        subEl.classList.remove('hidden');
+      } else {
+        subEl.classList.add('hidden');
+      }
+
+      const borderMap = {
+        emerald: 'border-emerald-400 text-emerald-600',
+        blue: 'border-blue-400 text-blue-600',
+        amber: 'border-amber-400 text-amber-600',
+        rose: 'border-rose-400 text-rose-600'
+      };
+      const cls = borderMap[style] || borderMap.blue;
+      pill.className = `px-3.5 py-1.5 rounded-2xl bg-white/92 backdrop-blur-md border-2 shadow-lg text-center ${cls.split(' ')[0]}`;
+      scoreEl.className = `text-xl sm:text-2xl font-black tracking-tight tabular-nums leading-none ${cls.split(' ')[1]}`;
+
+      badge.classList.remove('hidden', 'wobble-anim');
+      void badge.offsetWidth;
+      if (wobble) badge.classList.add('wobble-anim');
+
+      const sc = worldToScreen(centerWorld.x, centerWorld.y);
+      badge.style.left = Math.max(70, Math.min(canvasW - 70, sc.x)) + 'px';
+      badge.style.top = Math.max(60, Math.min(canvasH - 90, sc.y)) + 'px';
+    }
+
+    function handleMode1Score() {
+      const shapeId = state.currentShapeId;
+      const res = evaluateDrawing(state.rawPoints, shapeId);
+      const score = res.score;
+      const comment = getEncouragingComment(score);
+
+      // Update Personal Best
+      const prevBest = state.personalBests[shapeId] || 0;
+      const isNewBest = score > prevBest;
+      if (isNewBest) state.personalBests[shapeId] = score;
+
+      state.lastResult = {
+        worldPts: [...state.rawPoints],
+        idealPts: res.idealPoints,
+        centerWorld: res.center,
+        score,
+        comment,
+        shapeId
+      };
+      renderCanvas();
+
+      // 1. Center-of-shape badge
+      const style = score >= 85 ? 'emerald' : score >= 60 ? 'blue' : 'amber';
+      showCenterScoreBadge(res.center, formatScore(score), isNewBest && score >= 50 ? '🏆 NEW BEST!' : null, style);
+
+      // 2. Corner Feedback Card
+      document.getElementById('cornerScoreBody').classList.remove('hidden');
+      document.getElementById('btnCornerZoomFit').classList.remove('hidden');
+      document.getElementById('cornerScoreVal').textContent = formatScore(score);
+      document.getElementById('cornerScoreVal').className = 'text-lg font-black tabular-nums ' +
+        (score >= 85 ? 'text-emerald-600' : score >= 60 ? 'text-blue-600' : 'text-amber-600');
+      document.getElementById('cornerScoreEmoji').textContent = score >= 95 ? '👑' : score >= 85 ? '🏆' : score >= 70 ? '🌟' : score >= 60 ? '🎉' : '💪';
+      document.getElementById('cornerComment').textContent = comment;
+      updateCornerBestLabel();
+
+      // SFX & Confetti
+      if (score >= 95) { SFX.ultraScore(); launchConfetti(85); }
+      else if (score >= 85 || (isNewBest && score >= 70)) { SFX.highScore(); launchConfetti(50); }
+      else if (score >= 60) { SFX.pass(); }
+      else { SFX.boing(); }
+
+      saveToHistory({
+        mode: 1,
+        shapeId,
+        mergedCount: null,
+        score,
+        multiplier: 1,
+        earned: Math.round(score),
+        userPts: [...state.rawPoints],
+        idealPts: res.idealPoints,
+        color: state.brushColor,
+        strokeWidth: state.brushSize
+      });
+    }
+
+    function updateCornerBestLabel() {
+      const best = state.personalBests[state.currentShapeId];
+      document.getElementById('cornerBestRow').textContent = `🏆 ${t('bestLabel')}: ${best ? formatScore(best) : '—'}`;
+    }
+
+    /* =========================================================================
+       12. MODE 2: SPEED DRAW & ANIMATED GAME CARD RESULTS
+    ========================================================================= */
+    function openMode2Setup() {
+      SFX.click();
+      document.getElementById('mode2SetupModal').classList.remove('hidden');
+    }
+    function closeMode2Setup() {
+      document.getElementById('mode2SetupModal').classList.add('hidden');
+    }
+
+    function selectM2Time(sec) {
+      SFX.click();
+      state.m2Duration = sec;
+      document.querySelectorAll('.m2-time-btn').forEach(btn => {
+        const active = Number(btn.dataset.time) === sec;
+        btn.className = active
+          ? 'm2-time-btn py-2.5 rounded-xl border-2 border-blue-600 bg-blue-50 font-black text-blue-700 transition-all'
+          : 'm2-time-btn py-2.5 rounded-xl border-2 border-slate-200 font-black text-slate-700 hover:border-blue-400 transition-all';
+      });
+    }
+
+    function selectM2Diff(diff) {
+      SFX.click();
+      state.m2Difficulty = diff;
+      const styles = {
+        easy: 'border-emerald-500 bg-emerald-50',
+        medium: 'border-amber-500 bg-amber-50',
+        challenge: 'border-rose-500 bg-rose-50'
+      };
+      document.querySelectorAll('.m2-diff-btn').forEach(btn => {
+        const d = btn.dataset.diff;
+        btn.className = 'm2-diff-btn w-full text-left p-3 rounded-2xl border-2 transition-all ' +
+          (d === diff ? styles[d] : 'border-slate-200 hover:border-slate-300 bg-white');
+      });
+    }
+
+    function pickNextMode2Target() {
+      if (state.m2Difficulty === 'easy') {
+        const pick = MODE2_EASY[Math.floor(Math.random() * MODE2_EASY.length)];
+        return { id: pick.id, mergedCount: null, multiplier: pick.multiplier, points: getShapeTemplatePoints(pick.id), isMerged: false };
+      } else if (state.m2Difficulty === 'medium') {
+        const pick = MODE2_MEDIUM[Math.floor(Math.random() * MODE2_MEDIUM.length)];
+        return { id: pick.id, mergedCount: null, multiplier: pick.multiplier, points: getShapeTemplatePoints(pick.id), isMerged: false };
+      } else {
+        return generateMergedChallengeShape();
+      }
+    }
+
+    function renderMode2TargetPreview(target) {
+      const pCanvas = document.getElementById('m2TargetPreview');
+      const pCtx = pCanvas.getContext('2d');
+      const w = pCanvas.width, h = pCanvas.height;
+      pCtx.clearRect(0, 0, w, h);
+      pCtx.fillStyle = target.isMerged ? '#e2e8f0' : '#f8fafc';
+      pCtx.fillRect(0, 0, w, h);
+
+      const pts = target.points;
+      if (!pts || pts.length < 3) return;
+      const b = getBounds(pts);
+      const pad = 18;
+      const scale = Math.min((w - pad * 2) / Math.max(1, b.w), (h - pad * 2 - 12) / Math.max(1, b.h));
+      const ox = (w - b.w * scale) / 2 - b.minX * scale;
+      const oy = (h - 12 - b.h * scale) / 2 - b.minY * scale;
+
+      pCtx.save();
+      pCtx.beginPath();
+      pCtx.moveTo(pts[0].x * scale + ox, pts[0].y * scale + oy);
+      for (let i = 1; i < pts.length; i++) pCtx.lineTo(pts[i].x * scale + ox, pts[i].y * scale + oy);
+      pCtx.closePath();
+
+      if (target.isMerged) {
+        pCtx.fillStyle = '#ffffff';
+        pCtx.fill();
+        pCtx.strokeStyle = '#0f172a';
+        pCtx.lineWidth = 5;
+        pCtx.lineJoin = 'round';
+        pCtx.stroke();
+      } else {
+        pCtx.fillStyle = 'rgba(37, 99, 235, 0.08)';
+        pCtx.fill();
+        pCtx.strokeStyle = '#1e293b';
+        pCtx.lineWidth = 3.8;
+        pCtx.lineJoin = 'round';
+        pCtx.stroke();
+      }
+      pCtx.restore();
+
+      document.getElementById('m2TargetName').textContent = getShapeName(target.id, target.mergedCount);
+      const badge = document.getElementById('m2MultiplierBadge');
+      badge.textContent = '×' + target.multiplier;
+      badge.className = 'absolute top-1.5 right-1.5 px-2 py-0.5 rounded-lg font-black text-xs shadow ' +
+        (target.multiplier >= 2.5 ? 'bg-rose-500 text-white' : target.multiplier >= 1.5 ? 'bg-amber-400 text-amber-950' : 'bg-slate-200 text-slate-700');
+    }
+
+    function updateLiquidUI() {
+      const ratio = Math.max(0, state.m2TimeLeft / state.m2Duration);
+      const fillEl = document.getElementById('liquidFill');
+      const wavePath = document.getElementById('liquidWavePath');
+      fillEl.style.height = (ratio * 100).toFixed(2) + '%';
+      document.getElementById('m2TimerText').textContent = Math.ceil(state.m2TimeLeft) + 's';
+
+      if (ratio > 0.45) {
+        fillEl.style.backgroundColor = 'rgba(16, 185, 129, 0.25)';
+        wavePath.setAttribute('fill', 'rgba(16, 185, 129, 0.25)');
+      } else if (ratio > 0.2) {
+        fillEl.style.backgroundColor = 'rgba(245, 158, 11, 0.28)';
+        wavePath.setAttribute('fill', 'rgba(245, 158, 11, 0.28)');
+      } else {
+        fillEl.style.backgroundColor = 'rgba(239, 68, 68, 0.34)';
+        wavePath.setAttribute('fill', 'rgba(239, 68, 68, 0.34)');
+      }
+    }
+
+    function startMode2Game() {
+      closeMode2Setup();
+      closeMode2Result();
+
+      state.mode = 2;
+      state.m2Running = true;
+      state.m2TimeLeft = state.m2Duration;
+      state.m2TotalScore = 0;
+      state.m2SessionHistory = [];
+      state.m2LastTickSec = -1;
+      state.rawPoints = [];
+      state.lastResult = null;
+      state.cam = { x: 0, y: 0, scale: 1 };
+      updateZoomBadge();
+
+      updateModeUI();
+      document.getElementById('m2TotalScoreText').textContent = '0';
+      document.getElementById('m2CountText').textContent = '0';
+      document.getElementById('shapeCenterBadge').classList.add('hidden');
+
+      state.m2CurrentTarget = pickNextMode2Target();
+      renderMode2TargetPreview(state.m2CurrentTarget);
+      updateLiquidUI();
+      resizeCanvas();
+      SFX.pass();
+
+      if (state.m2TimerInterval) clearInterval(state.m2TimerInterval);
+      let lastTime = performance.now();
+      state.m2TimerInterval = setInterval(() => {
+        if (!state.m2Running) return;
+        const now = performance.now();
+        state.m2TimeLeft = Math.max(0, state.m2TimeLeft - (now - lastTime) / 1000);
+        lastTime = now;
+        updateLiquidUI();
+
+        const secCeil = Math.ceil(state.m2TimeLeft);
+        if (secCeil <= 10 && secCeil > 0 && secCeil !== state.m2LastTickSec) {
+          state.m2LastTickSec = secCeil;
+          SFX.tick();
+        }
+        if (state.m2TimeLeft <= 0) endMode2Game();
+      }, 60);
+    }
+
+    function handleMode2Score() {
+      const target = state.m2CurrentTarget;
+      const res = evaluateDrawing(state.rawPoints, target.id, target.points, target.isMerged);
+      const score = res.score;
+
+      if (score > 60) {
+        const earned = Math.round(score * target.multiplier);
+        state.m2TotalScore += earned;
+        document.getElementById('m2TotalScoreText').textContent = state.m2TotalScore;
+        document.getElementById('m2CountText').textContent = state.m2SessionHistory.length + 1;
+
+        const record = {
+          mode: 2,
+          shapeId: target.id,
+          mergedCount: target.mergedCount,
+          score,
+          multiplier: target.multiplier,
+          earned,
+          userPts: [...state.rawPoints],
+          idealPts: res.idealPoints,
+          color: state.brushColor,
+          strokeWidth: state.brushSize
+        };
+        state.m2SessionHistory.push(record);
+        saveToHistory(record);
+
+        if (score >= 85) { SFX.highScore(); launchConfetti(30); }
+        else SFX.pass();
+
+        state.lastResult = { centerWorld: res.center };
+        showCenterScoreBadge(res.center, formatScore(score), `+${earned} ${t('ptsUnit')}`, 'emerald');
+
+        // Immediately spawn next target & clear canvas
+        state.rawPoints = [];
+        state.m2CurrentTarget = pickNextMode2Target();
+        renderMode2TargetPreview(state.m2CurrentTarget);
+        renderCanvas();
+        state.autoClearTimer = setTimeout(() => {
+          document.getElementById('shapeCenterBadge').classList.add('hidden');
+        }, 700);
+      } else if (score < 50) {
+        SFX.boing();
+        state.lastResult = { worldPts: [...state.rawPoints], idealPts: res.idealPoints, centerWorld: res.center };
+        renderCanvas();
+        showCenterScoreBadge(res.center, formatScore(score), t('retryText'), 'rose', true);
+        state.autoClearTimer = setTimeout(() => {
+          state.rawPoints = [];
+          state.lastResult = null;
+          document.getElementById('shapeCenterBadge').classList.add('hidden');
+          renderCanvas();
+        }, 420);
+      } else {
+        SFX.boing();
+        state.lastResult = { worldPts: [...state.rawPoints], idealPts: res.idealPoints, centerWorld: res.center };
+        renderCanvas();
+        showCenterScoreBadge(res.center, formatScore(score), t('almostText'), 'amber');
+        state.autoClearTimer = setTimeout(() => {
+          state.rawPoints = [];
+          state.lastResult = null;
+          document.getElementById('shapeCenterBadge').classList.add('hidden');
+          renderCanvas();
+        }, 520);
+      }
+    }
+
+    function skipMode2Shape() {
+      if (!state.m2Running) return;
+      SFX.swoosh();
+      state.rawPoints = [];
+      state.lastResult = null;
+      document.getElementById('shapeCenterBadge').classList.add('hidden');
+      state.m2CurrentTarget = pickNextMode2Target();
+      renderMode2TargetPreview(state.m2CurrentTarget);
+      renderCanvas();
+    }
+
+    function getRarityStyle(score) {
+      if (score >= 92) return { border: 'border-cyan-400', badge: 'bg-cyan-100 text-cyan-800', icon: '💎' };
+      if (score >= 82) return { border: 'border-amber-400', badge: 'bg-amber-100 text-amber-800', icon: '🥇' };
+      if (score >= 70) return { border: 'border-slate-300', badge: 'bg-slate-200 text-slate-700', icon: '🥈' };
+      return { border: 'border-orange-300', badge: 'bg-orange-100 text-orange-800', icon: '🥉' };
+    }
+
+    function endMode2Game() {
+      state.m2Running = false;
+      if (state.m2TimerInterval) { clearInterval(state.m2TimerInterval); state.m2TimerInterval = null; }
+      document.getElementById('shapeCenterBadge').classList.add('hidden');
+
+      const items = state.m2SessionHistory;
+      const count = items.length;
+      const avg = count > 0 ? items.reduce((a, b) => a + b.score, 0) / count : 0;
+
+      document.getElementById('resTotalScore').textContent = '0';
+      document.getElementById('resCount').textContent = '0';
+      document.getElementById('resAvgAcc').textContent = formatScore(avg);
+      document.getElementById('resRankBanner').textContent = t('resCounting');
+      document.getElementById('btnSkipTally').classList.toggle('hidden', count === 0);
+
+      const gallery = document.getElementById('resGallery');
+      if (count === 0) {
+        gallery.innerHTML = `<div class="col-span-full py-12 text-center text-slate-400 font-bold">${t('resEmpty')}</div>`;
+        document.getElementById('mode2ResultModal').classList.remove('hidden');
+        SFX.boing();
+        return;
+      }
+
+      // Render Collectible Game Cards
+      gallery.innerHTML = items.map((item, idx) => {
+        const r = getRarityStyle(item.score);
+        const name = getShapeName(item.shapeId, item.mergedCount);
+        return `
+          <div id="gcard-${idx}" class="game-card rounded-2xl bg-white border-2 ${r.border} overflow-hidden shadow-md flex flex-col">
+            <div class="px-2.5 py-1.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between gap-1">
+              <span class="text-xs font-black text-slate-700 truncate">${r.icon} ${name}</span>
+              <span class="px-1.5 py-0.5 rounded-md text-[10px] font-black ${r.badge}">×${item.multiplier}</span>
+            </div>
+            <div class="w-full h-28 bg-white p-1">
+              <canvas id="gcanvas-${idx}" class="w-full h-full rounded-xl"></canvas>
+            </div>
+            <div class="px-2.5 py-2 bg-slate-50/80 border-t border-slate-100 text-center">
+              <div class="text-sm font-black text-blue-600 tabular-nums leading-tight">${formatScore(item.score)}</div>
+              <div class="text-xs font-black text-emerald-600 mt-0.5">+${item.earned} ${t('ptsUnit')}</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('mode2ResultModal').classList.remove('hidden');
+
+      // Render each cropped & padded canvas after DOM layout
+      requestAnimationFrame(() => {
+        items.forEach((item, idx) => {
+          const cEl = document.getElementById(`gcanvas-${idx}`);
+          if (cEl) renderCroppedCardCanvas(cEl, item.userPts, item.idealPts, item.color, item.strokeWidth);
+        });
+        runOneByOneTally(items);
+      });
+    }
+
+    function animateNumberRoll(el, fromVal, toVal, duration = 280) {
+      const t0 = performance.now();
+      function step(now) {
+        const u = Math.min(1, (now - t0) / duration);
+        el.textContent = Math.round(fromVal + (toVal - fromVal) * u);
+        if (u < 1) requestAnimationFrame(step);
+      }
+      requestAnimationFrame(step);
+    }
+
+    function runOneByOneTally(items) {
+      if (state.tallyTimer) clearTimeout(state.tallyTimer);
+      state.tallySkipping = false;
+      let idx = 0;
+      let runningTotal = 0;
+      const totalEl = document.getElementById('resTotalScore');
+      const countEl = document.getElementById('resCount');
+      const burstSlot = document.getElementById('resBurstSlot');
+
+      function revealNext() {
+        if (state.tallySkipping) return;
+        if (idx >= items.length) {
+          finishTallyFinale(runningTotal);
+          return;
+        }
+        const item = items[idx];
+        const card = document.getElementById(`gcard-${idx}`);
+        if (card) {
+          card.classList.add('revealed', 'just-tallied');
+          card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          setTimeout(() => card.classList.remove('just-tallied'), 360);
+        }
+
+        const prevTotal = runningTotal;
+        runningTotal += item.earned;
+        animateNumberRoll(totalEl, prevTotal, runningTotal, 260);
+        countEl.textContent = idx + 1;
+
+        // Floating +pts burst
+        burstSlot.innerHTML = `<div class="pts-burst px-2 py-0.5 rounded-full bg-emerald-500 text-white text-xs font-black shadow whitespace-nowrap">+${item.earned}</div>`;
+
+        SFX.tallyCard(idx, item.multiplier > 1 || item.score >= 85);
+        idx++;
+        state.tallyTimer = setTimeout(revealNext, 390);
+      }
+
+      state.tallyTimer = setTimeout(revealNext, 260);
+    }
+
+    function skipTallyAnimation() {
+      state.tallySkipping = true;
+      if (state.tallyTimer) clearTimeout(state.tallyTimer);
+      const items = state.m2SessionHistory;
+      let total = 0;
+      items.forEach((item, idx) => {
+        total += item.earned;
+        const card = document.getElementById(`gcard-${idx}`);
+        if (card) card.classList.add('revealed');
+      });
+      document.getElementById('resTotalScore').textContent = total;
+      document.getElementById('resCount').textContent = items.length;
+      finishTallyFinale(total);
+    }
+
+    function finishTallyFinale(total) {
+      document.getElementById('btnSkipTally').classList.add('hidden');
+      const ranks = I18N[state.lang].ranks;
+      let msg = ranks[0].text;
+      for (const r of ranks) if (total >= r.min) msg = r.text;
+      document.getElementById('resRankBanner').textContent = msg;
+      SFX.fanfare();
+      launchConfetti(95);
+    }
+
+    function closeMode2Result() {
+      state.tallySkipping = true;
+      if (state.tallyTimer) clearTimeout(state.tallyTimer);
+      document.getElementById('mode2ResultModal').classList.add('hidden');
+    }
+
+    /* =========================================================================
+       13. UI BUILDERS, ICONS & LANGUAGE SWITCHER
+    ========================================================================= */
+    function getGridIconSVG(gridId) {
+      const svgs = {
+        'none': '<rect x="3" y="3" width="18" height="18" rx="3" stroke-dasharray="3 2"/>',
+        'sq-line': '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/>',
+        'tri-line': '<path d="M12 3L3 19h18L12 3zM7.5 11h9M12 19l4.5-8M12 19l-4.5-8"/>',
+        'sq-dot': '<circle cx="6" cy="6" r="1.5" fill="currentColor"/><circle cx="12" cy="6" r="1.5" fill="currentColor"/><circle cx="18" cy="6" r="1.5" fill="currentColor"/><circle cx="6" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="18" cy="12" r="1.5" fill="currentColor"/><circle cx="6" cy="18" r="1.5" fill="currentColor"/><circle cx="12" cy="18" r="1.5" fill="currentColor"/><circle cx="18" cy="18" r="1.5" fill="currentColor"/>',
+        'tri-dot': '<circle cx="12" cy="5" r="1.6" fill="currentColor"/><circle cx="8" cy="12" r="1.6" fill="currentColor"/><circle cx="16" cy="12" r="1.6" fill="currentColor"/><circle cx="4" cy="19" r="1.6" fill="currentColor"/><circle cx="12" cy="19" r="1.6" fill="currentColor"/><circle cx="20" cy="19" r="1.6" fill="currentColor"/>'
+      };
+      return `<svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${svgs[gridId]}</svg>`;
+    }
+
+    function getShapeIconSVG(id) {
+      const svgs = {
+        circle: '<circle cx="16" cy="16" r="11"/>',
+        square: '<rect x="6" y="6" width="20" height="20" rx="1"/>',
+        golden_rect: '<rect x="3" y="8" width="26" height="16" rx="1"/>',
+        equi_tri: '<polygon points="16,5 28,26 4,26"/>',
+        pentagon: '<polygon points="16,4 27,12 23,26 9,26 5,12"/>',
+        star: '<polygon points="16,3 19.5,11.5 29,12.2 21.8,18.2 24,27.5 16,22.5 8,27.5 10.2,18.2 3,12.2 12.5,11.5"/>',
+        trapezoid: '<polygon points="9,7 23,7 28,25 4,25"/>',
+        right_tri: '<polygon points="6,5 6,26 27,26"/>'
+      };
+      return `<svg viewBox="0 0 32 32" class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">${svgs[id] || svgs.circle}</svg>`;
+    }
+
+    function buildPencilDock() {
+      const container = document.getElementById('pencilContainer');
+      container.innerHTML = PENCIL_COLORS.map(c => `
+        <button class="pencil-btn ${c.hex === state.brushColor ? 'active' : ''}" title="${c.name}" onclick="selectPencilColor('${c.hex}', this)">
+          <svg viewBox="0 0 32 58" class="w-full h-14 overflow-visible">
+            <polygon points="16,2 10.5,14 21.5,14" fill="${c.hex}" />
+            <polygon points="10.5,14 21.5,14 27,32 5,32" fill="#f5deb3" stroke="#d9b98b" stroke-width="0.6" />
+            <polygon points="13.5,14 17,14 18,32 11,32" fill="rgba(255,255,255,0.35)" />
+            <path d="M5,32 Q10,29 16,32 Q22,29 27,32 L27,58 L5,58 Z" fill="${c.hex}" />
+            <rect x="11" y="31" width="5" height="27" fill="rgba(255,255,255,0.22)" />
+            <rect x="22" y="31" width="5" height="27" fill="rgba(0,0,0,0.14)" />
+          </svg>
+        </button>
+      `).join('');
+    }
+
+    function selectPencilColor(hex, btnEl) {
+      SFX.click();
+      state.brushColor = hex;
+      document.querySelectorAll('.pencil-btn').forEach(b => b.classList.remove('active'));
+      if (btnEl) btnEl.classList.add('active');
+      document.getElementById('brushPreviewDot').style.backgroundColor = hex;
+    }
+
+    function buildRightShapePanel() {
+      const container = document.getElementById('shapeListContainer');
+      container.innerHTML = MODE1_SHAPES.map(id => `
+        <button data-shape="${id}" onclick="selectMode1Shape('${id}')" title="${getShapeName(id)}" class="shape-btn ${id === state.currentShapeId ? 'active' : ''}">
+          ${getShapeIconSVG(id)}
+        </button>
+      `).join('');
+      updateCornerHeader();
+    }
+
+    function selectMode1Shape(id) {
+      SFX.click();
+      state.currentShapeId = id;
+      state.rawPoints = [];
+      state.lastResult = null;
+      document.getElementById('shapeCenterBadge').classList.add('hidden');
+      document.getElementById('cornerScoreBody').classList.add('hidden');
+      document.getElementById('btnCornerZoomFit').classList.add('hidden');
+      document.querySelectorAll('.shape-btn').forEach(b => b.classList.toggle('active', b.dataset.shape === id));
+      updateCornerHeader();
+      renderCanvas();
+    }
+
+    function updateCornerHeader() {
+      document.getElementById('cornerShapeIcon').innerHTML = getShapeIconSVG(state.currentShapeId);
+      document.getElementById('cornerShapeName').textContent = getShapeName(state.currentShapeId);
+      updateCornerBestLabel();
+    }
+
+    function switchMode(mode) {
+      SFX.click();
+      if (mode === 1) {
+        state.m2Running = false;
+        if (state.m2TimerInterval) { clearInterval(state.m2TimerInterval); state.m2TimerInterval = null; }
+        state.mode = 1;
+        state.rawPoints = [];
+        state.lastResult = null;
+        document.getElementById('shapeCenterBadge').classList.add('hidden');
+        document.getElementById('cornerScoreBody').classList.add('hidden');
+        document.getElementById('btnCornerZoomFit').classList.add('hidden');
+        updateModeUI();
+        resizeCanvas();
+      } else {
+        openMode2Setup();
+      }
+    }
+
+    function updateModeUI() {
+      const isM1 = state.mode === 1;
+      document.getElementById('btnMode1').classList.toggle('active', isM1);
+      document.getElementById('btnMode2').classList.toggle('active', !isM1);
+      document.getElementById('rightShapePanel').classList.toggle('hidden', !isM1);
+      document.getElementById('cornerFeedbackCard').classList.toggle('hidden', !isM1);
+      document.getElementById('mode2FloatingPanel').classList.toggle('hidden', isM1);
+    }
+
+    function cycleGridMode() {
+      SFX.click();
+      state.gridIndex = (state.gridIndex + 1) % GRID_MODES.length;
+      document.getElementById('gridIconSlot').innerHTML = getGridIconSVG(GRID_MODES[state.gridIndex]);
+      renderCanvas();
+    }
+
+    function updateBrushSize(val) {
+      state.brushSize = Number(val);
+      const dot = document.getElementById('brushPreviewDot');
+      const d = Math.min(20, Math.max(6, Number(val)));
+      dot.style.width = d + 'px';
+      dot.style.height = d + 'px';
+    }
+
+    function toggleSound() {
+      state.soundEnabled = !state.soundEnabled;
+      const btn = document.getElementById('btnSound');
+      btn.textContent = state.soundEnabled ? '🔊' : '🔇';
+      btn.className = state.soundEnabled ? 'icon-btn !bg-emerald-50 !border-emerald-200' : 'icon-btn !bg-slate-100 !border-slate-200 opacity-70';
+      if (state.soundEnabled) SFX.click();
+    }
+
+    function toggleLanguage() {
+      SFX.click();
+      state.lang = state.lang === 'en' ? 'vi' : 'en';
+      applyLanguage();
+    }
+
+    function applyLanguage() {
+      document.documentElement.lang = state.lang;
+      document.getElementById('btnLang').textContent = state.lang === 'en' ? '🇬🇧' : '🇻🇳';
+
+      // Update tooltips
+      document.querySelectorAll('[data-i18n-title]').forEach(el => {
+        el.title = t(el.dataset.i18nTitle);
+      });
+
+      // Update Modals & Labels
+      document.getElementById('m2SetupTitle').textContent = t('m2SetupTitle');
+      document.getElementById('m2SetupSub').textContent = t('m2SetupSub');
+      document.getElementById('m2TimeLabel').textContent = t('m2TimeLabel');
+      document.getElementById('m2DiffLabel').textContent = t('m2DiffLabel');
+      document.getElementById('diffEasyTitle').textContent = t('diffEasyTitle');
+      document.getElementById('diffEasyDesc').textContent = t('diffEasyDesc');
+      document.getElementById('diffMedTitle').textContent = t('diffMedTitle');
+      document.getElementById('diffMedDesc').textContent = t('diffMedDesc');
+      document.getElementById('diffChalTitle').textContent = t('diffChalTitle');
+      document.getElementById('diffChalDesc').textContent = t('diffChalDesc');
+      document.getElementById('m2StartBtn').textContent = t('m2StartBtn');
+
+      document.getElementById('resHeaderTitle').textContent = t('resHeaderTitle');
+      document.getElementById('resLblTotal').textContent = t('resLblTotal');
+      document.getElementById('resLblCount').textContent = t('resLblCount');
+      document.getElementById('resLblAvg').textContent = t('resLblAvg');
+      document.getElementById('resPlayAgainLbl').textContent = t('resPlayAgain');
+
+      document.getElementById('histTitle').textContent = t('histTitle');
+      document.getElementById('histSub').textContent = t('histSub');
+      document.getElementById('helpTitle').textContent = t('helpTitle');
+      document.getElementById('helpContent').innerHTML = t('helpHTML');
+
+      buildRightShapePanel();
+      if (state.lastResult && state.mode === 1) {
+        document.getElementById('shapeCenterScore').textContent = formatScore(state.lastResult.score);
+        document.getElementById('cornerScoreVal').textContent = formatScore(state.lastResult.score);
+        document.getElementById('cornerComment').textContent = getEncouragingComment(state.lastResult.score);
+      }
+      if (state.m2CurrentTarget && state.mode === 2) {
+        document.getElementById('m2TargetName').textContent = getShapeName(state.m2CurrentTarget.id, state.m2CurrentTarget.mergedCount);
+      }
+    }
+
+    function openHelpModal() {
+      SFX.click();
+      document.getElementById('helpModal').classList.remove('hidden');
+    }
+    function closeHelpModal() {
+      document.getElementById('helpModal').classList.add('hidden');
+    }
+
+    function clearCanvasAction() {
+      SFX.swoosh();
+      state.rawPoints = [];
+      state.lastResult = null;
+      document.getElementById('shapeCenterBadge').classList.add('hidden');
+      document.getElementById('cornerScoreBody').classList.add('hidden');
+      document.getElementById('btnCornerZoomFit').classList.add('hidden');
+      renderCanvas();
+    }
+
+    function resetGame() {
+      SFX.swoosh();
+      if (state.m2TimerInterval) { clearInterval(state.m2TimerInterval); state.m2TimerInterval = null; }
+      state.m2Running = false;
+      state.mode = 1;
+      state.currentShapeId = 'circle';
+      state.rawPoints = [];
+      state.lastResult = null;
+      state.cam = { x: 0, y: 0, scale: 1 };
+      updateZoomBadge();
+      document.getElementById('shapeCenterBadge').classList.add('hidden');
+      document.getElementById('cornerScoreBody').classList.add('hidden');
+      document.getElementById('btnCornerZoomFit').classList.add('hidden');
+      closeMode2Setup();
+      closeMode2Result();
+      closeHistoryModal();
+      closeHelpModal();
+      updateModeUI();
+      buildRightShapePanel();
+      resizeCanvas();
+    }
+
+    /* =========================================================================
+       14. HISTORY GALLERY
+    ========================================================================= */
+    function saveToHistory(entry) {
+      state.history.unshift({
+        ...entry,
+        timeStr: new Date().toLocaleTimeString(state.lang === 'vi' ? 'vi-VN' : 'en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      });
+      if (state.history.length > 50) state.history.pop();
+      document.getElementById('historyBadge').textContent = state.history.length;
+    }
+
+    function openHistoryModal() {
+      SFX.click();
+      const grid = document.getElementById('historyGrid');
+      if (state.history.length === 0) {
+        grid.innerHTML = `<div class="col-span-full py-12 text-center text-slate-400 font-bold">${t('histEmpty')}</div>`;
+      } else {
+        grid.innerHTML = state.history.map((item, idx) => `
+          <div class="rounded-2xl bg-white border border-slate-200 overflow-hidden shadow-sm flex flex-col">
+            <div class="w-full h-28 bg-white p-1 border-b border-slate-100">
+              <canvas id="hcanvas-${idx}" class="w-full h-full rounded-xl"></canvas>
+            </div>
+            <div class="p-2.5 flex-1 flex flex-col justify-between">
+              <div class="flex items-center justify-between gap-1">
+                <span class="font-black text-slate-800 text-xs truncate">${getShapeName(item.shapeId, item.mergedCount)}</span>
+                <span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500">${item.mode === 1 ? t('mode1Tag') : t('mode2Tag')}</span>
+              </div>
+              <div class="mt-1 flex items-baseline justify-between">
+                <span class="text-sm font-black ${item.score >= 85 ? 'text-emerald-600' : item.score >= 60 ? 'text-blue-600' : 'text-amber-600'} tabular-nums">${formatScore(item.score)}</span>
+                <span class="text-[10px] font-bold text-slate-400">${item.timeStr}</span>
+              </div>
+            </div>
+          </div>
+        `).join('');
+      }
+      document.getElementById('historyModal').classList.remove('hidden');
+
+      requestAnimationFrame(() => {
+        state.history.forEach((item, idx) => {
+          const cEl = document.getElementById(`hcanvas-${idx}`);
+          if (cEl) renderCroppedCardCanvas(cEl, item.userPts, item.idealPts, item.color, item.strokeWidth);
+        });
+      });
+    }
+
+    function closeHistoryModal() {
+      document.getElementById('historyModal').classList.add('hidden');
+    }
+
+    function clearHistory() {
+      SFX.swoosh();
+      state.history = [];
+      document.getElementById('historyBadge').textContent = '0';
+      openHistoryModal();
+    }
+
+    /* =========================================================================
+       15. INIT
+    ========================================================================= */
+    window.addEventListener('resize', resizeCanvas);
+    window.onload = function () {
+      document.getElementById('gridIconSlot').innerHTML = getGridIconSVG(GRID_MODES[0]);
+      buildPencilDock();
+      updateBrushSize(state.brushSize);
+      applyLanguage();
+      updateModeUI();
+      resizeCanvas();
+    };
+  </script>
+</body>
+</html>
