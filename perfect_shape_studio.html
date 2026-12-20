@@ -1867,8 +1867,36 @@
       c.restore();
     }
 
+    const gridCacheCanvas = document.createElement('canvas');
+    let gridCacheKey = '';
+
+    function drawCachedGrid(c, gridMode) {
+      const key = `${drawCanvas.width}x${drawCanvas.height}|${canvasW}x${canvasH}|${gridMode}|${state.cam.x}|${state.cam.y}|${state.cam.scale}`;
+      if (gridCacheKey !== key) {
+        if (gridCacheCanvas.width !== drawCanvas.width) gridCacheCanvas.width = drawCanvas.width;
+        if (gridCacheCanvas.height !== drawCanvas.height) gridCacheCanvas.height = drawCanvas.height;
+        const gctx = gridCacheCanvas.getContext('2d');
+        drawWorldGrid(gctx, gridMode);
+        gridCacheKey = key;
+      }
+      c.save();
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.drawImage(gridCacheCanvas, 0, 0);
+      c.restore();
+    }
+
+    let renderQueued = false;
+    function requestRender() {
+      if (renderQueued) return;
+      renderQueued = true;
+      requestAnimationFrame(() => {
+        renderQueued = false;
+        renderCanvas();
+      });
+    }
+
     function renderCanvas() {
-      drawWorldGrid(ctx, GRID_MODES[state.gridIndex]);
+      drawCachedGrid(ctx, GRID_MODES[state.gridIndex]);
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.translate(state.cam.x, state.cam.y);
@@ -2075,6 +2103,11 @@
       pencilCursorEl.style.opacity = '1';
     }
 
+    drawCanvas.addEventListener('pointerrawupdate', (e) => {
+      if (e.pointerType === 'touch' || state.isPanning) return;
+      movePencilCursor(e.clientX, e.clientY, true);
+    });
+
     drawCanvas.addEventListener('pointerenter', (e) => {
       if (e.pointerType !== 'touch' && !state.isPanning) {
         movePencilCursor(e.clientX, e.clientY, true);
@@ -2166,7 +2199,8 @@
     });
 
     drawCanvas.addEventListener('pointermove', (e) => {
-      const sp = getScreenPos(e);
+      const rect = drawCanvas.getBoundingClientRect();
+      const sp = { x: e.clientX - rect.left, y: e.clientY - rect.top };
       if (state.pointers.has(e.pointerId)) state.pointers.set(e.pointerId, sp);
 
       if (e.pointerType !== 'touch' && !state.isPanning) {
@@ -2205,12 +2239,23 @@
 
       if (!state.isDrawing || e.pointerId !== state.activePointerId) return;
       e.preventDefault();
-      const wp = screenToWorld(sp.x, sp.y);
-      const prev = state.rawPoints[state.rawPoints.length - 1];
-      if (!prev || Math.hypot(wp.x - prev.x, wp.y - prev.y) >= 2.2 / state.cam.scale) {
-        state.rawPoints.push(wp);
-        renderCanvas();
+      // Use all coalesced pen/mouse samples between frames for a smoother, more accurate stroke
+      const samples = [];
+      if (typeof e.getCoalescedEvents === 'function') {
+        try { samples.push(...e.getCoalescedEvents()); } catch (_err) {}
       }
+      samples.push(e);
+      let addedPoint = false;
+      for (const se of samples) {
+        const wp = screenToWorld(se.clientX - rect.left, se.clientY - rect.top);
+        const prev = state.rawPoints[state.rawPoints.length - 1];
+        if (!prev || Math.hypot(wp.x - prev.x, wp.y - prev.y) >= 2.2 / state.cam.scale) {
+          state.rawPoints.push(wp);
+          addedPoint = true;
+        }
+      }
+      // Render at most once per animation frame so pointer/cursor updates never wait on a full redraw
+      if (addedPoint) requestRender();
     });
 
     function finishPointer(e) {
