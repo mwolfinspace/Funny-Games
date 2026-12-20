@@ -1541,6 +1541,31 @@
     }
     const uvToPx = uv => ({ x: uv.x * TEX_SIZE, y: (1 - uv.y) * TEX_SIZE });
 
+    // Extend the cursor onto the face's infinite plane when it leaves the face,
+    // so strokes keep tracking off-canvas (clipped by the canvas) like Photoshop.
+    const _faceNormal = new THREE.Vector3();
+    const _facePoint = new THREE.Vector3();
+    const _facePlane = new THREE.Plane();
+    const _faceHit = new THREE.Vector3();
+    const _faceInvMat = new THREE.Matrix4();
+    function facePlaneUV(obj, fi, ray) {
+      const mesh = obj.faceMeshes[fi];
+      mesh.updateWorldMatrix(true, false);
+      _faceNormal.set(0, 0, 1).transformDirection(mesh.matrixWorld).normalize();
+      _facePoint.setFromMatrixPosition(mesh.matrixWorld);
+      _facePlane.setFromNormalAndCoplanarPoint(_faceNormal, _facePoint);
+      if (!ray.intersectPlane(_facePlane, _faceHit)) return null;
+      _faceInvMat.copy(mesh.matrixWorld).invert();
+      _faceHit.applyMatrix4(_faceInvMat);
+      const params = mesh.geometry.parameters || {};
+      const fw = params.width || 0.996, fh = params.height || 0.996;
+      const clampUV = t => Math.max(-10, Math.min(11, t));
+      return new THREE.Vector2(
+        clampUV(_faceHit.x / fw + 0.5),
+        clampUV(_faceHit.y / fh + 0.5)
+      );
+    }
+
     function strokeSeg(obj, fi, uvA, uvB, erase) {
       const ctx = obj.faceCanvases[fi].getContext('2d');
       const a = uvToPx(uvA), b = uvToPx(uvB);
@@ -1730,9 +1755,10 @@
         updateNDC(e);
         raycaster.setFromCamera(ndc, camera);
         const hit = raycaster.intersectObject(paintObj.faceMeshes[paintFace], false)[0];
-        if (hit) {
-          if (isDrawingLine) previewGhostLine(paintObj, paintFace, lineStartUV, hit.uv);
-          else { strokeSeg(paintObj, paintFace, lastUV, hit.uv, isErasing); lastUV = hit.uv.clone(); }
+        const uv = hit ? hit.uv : facePlaneUV(paintObj, paintFace, raycaster.ray);
+        if (uv) {
+          if (isDrawingLine) previewGhostLine(paintObj, paintFace, lineStartUV, uv);
+          else { strokeSeg(paintObj, paintFace, lastUV, uv, isErasing); lastUV = uv.clone(); }
         }
       }
     });
@@ -1752,7 +1778,8 @@
         updateNDC(e);
         raycaster.setFromCamera(ndc, camera);
         const hit = raycaster.intersectObject(paintObj.faceMeshes[paintFace], false)[0];
-        if (hit) commitStraightLine(paintObj, paintFace, lineStartUV, hit.uv);
+        const uv = hit ? hit.uv : facePlaneUV(paintObj, paintFace, raycaster.ray);
+        if (uv) commitStraightLine(paintObj, paintFace, lineStartUV, uv);
         else paintObj.faceCanvases[paintFace].getContext('2d').putImageData(preLineSnap, 0, 0);
         paintObj.faceTextures[paintFace].needsUpdate = true;
       }
