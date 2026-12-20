@@ -1885,6 +1885,113 @@
       c.restore();
     }
 
+    // Incremental screen-space cache of the current stroke. Without this, every
+    // frame re-strokes every point, so the cost grows with shape size and stalls
+    // high-frequency pen input on tablets.
+    const strokeCacheCanvas = document.createElement('canvas');
+    const strokeCacheCtx = strokeCacheCanvas.getContext('2d');
+    const strokeCache = { src: null, key: '', count: 0, pointCount: 0, endX: 0, endY: 0 };
+
+    function currentStrokePoints() {
+      return state.rawPoints.length > 0
+        ? state.rawPoints
+        : (state.lastResult ? state.lastResult.worldPts : []);
+    }
+
+    function syncStrokeCache(pts) {
+      const n = pts.length;
+      const key = `${drawCanvas.width}x${drawCanvas.height}|${state.cam.x}|${state.cam.y}|${state.cam.scale}|${state.brushColor}|${state.brushSize}`;
+      const sizeChanged = strokeCacheCanvas.width !== drawCanvas.width || strokeCacheCanvas.height !== drawCanvas.height;
+      const reset = strokeCache.src !== pts || strokeCache.key !== key || sizeChanged || n < strokeCache.pointCount;
+
+      if (reset) {
+        strokeCacheCanvas.width = drawCanvas.width;
+        strokeCacheCanvas.height = drawCanvas.height;
+        strokeCache.src = pts;
+        strokeCache.key = key;
+        strokeCache.count = 0;
+        strokeCache.pointCount = n;
+        strokeCache.endX = n > 0 ? pts[0].x : 0;
+        strokeCache.endY = n > 0 ? pts[0].y : 0;
+        const totalQuads = n - 2;
+        if (totalQuads >= 1) {
+          const c = strokeCacheCtx;
+          c.save();
+          c.setTransform(dpr * state.cam.scale, 0, 0, dpr * state.cam.scale, dpr * state.cam.x, dpr * state.cam.y);
+          c.strokeStyle = state.brushColor;
+          c.lineWidth = state.brushSize;
+          c.lineCap = 'round';
+          c.lineJoin = 'round';
+          c.beginPath();
+          c.moveTo(pts[0].x, pts[0].y);
+          for (let i = 1; i <= totalQuads; i++) {
+            const mx = (pts[i].x + pts[i + 1].x) / 2;
+            const my = (pts[i].y + pts[i + 1].y) / 2;
+            c.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
+          }
+          c.stroke();
+          c.restore();
+          strokeCache.count = totalQuads;
+          strokeCache.endX = (pts[totalQuads].x + pts[totalQuads + 1].x) / 2;
+          strokeCache.endY = (pts[totalQuads].y + pts[totalQuads + 1].y) / 2;
+        }
+        return;
+      }
+
+      // Append only the newly settled quadratic segments since the last frame.
+      const targetQuads = n - 2;
+      if (targetQuads > strokeCache.count) {
+        const c = strokeCacheCtx;
+        c.save();
+        c.setTransform(dpr * state.cam.scale, 0, 0, dpr * state.cam.scale, dpr * state.cam.x, dpr * state.cam.y);
+        c.strokeStyle = state.brushColor;
+        c.lineWidth = state.brushSize;
+        c.lineCap = 'round';
+        c.lineJoin = 'round';
+        c.beginPath();
+        c.moveTo(strokeCache.endX, strokeCache.endY);
+        for (let i = strokeCache.count + 1; i <= targetQuads; i++) {
+          const mx = (pts[i].x + pts[i + 1].x) / 2;
+          const my = (pts[i].y + pts[i + 1].y) / 2;
+          c.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
+        }
+        c.stroke();
+        c.restore();
+        strokeCache.count = targetQuads;
+        strokeCache.endX = (pts[targetQuads].x + pts[targetQuads + 1].x) / 2;
+        strokeCache.endY = (pts[targetQuads].y + pts[targetQuads + 1].y) / 2;
+      }
+      strokeCache.pointCount = n;
+    }
+
+    function drawStrokeTail(c, pts) {
+      const n = pts.length;
+      if (n < 2) return;
+      c.save();
+      c.strokeStyle = state.brushColor;
+      c.lineWidth = state.brushSize;
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      c.beginPath();
+      if (n >= 3 && strokeCache.count === n - 2 && strokeCache.src === pts) {
+        c.moveTo(strokeCache.endX, strokeCache.endY);
+      } else {
+        c.moveTo(pts[0].x, pts[0].y);
+      }
+      c.lineTo(pts[n - 1].x, pts[n - 1].y);
+      c.stroke();
+      c.restore();
+    }
+
+    function drawCachedStroke(c, pts) {
+      syncStrokeCache(pts);
+      c.save();
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.drawImage(strokeCacheCanvas, 0, 0);
+      c.restore();
+      if (pts.length >= 2) drawStrokeTail(c, pts);
+    }
+
     let renderQueued = false;
     function requestRender() {
       if (renderQueued) return;
@@ -1911,11 +2018,9 @@
         drawIdealGhost(ctx, state.lastResult.idealPts, 3 / state.cam.scale);
       }
 
-      const ptsToDraw = state.rawPoints.length > 0
-        ? state.rawPoints
-        : (state.lastResult ? state.lastResult.worldPts : []);
+      const ptsToDraw = currentStrokePoints();
       if (ptsToDraw.length > 0) {
-        drawSmoothStroke(ctx, ptsToDraw, state.brushColor, state.brushSize);
+        drawCachedStroke(ctx, ptsToDraw);
       }
 
       // Mode 3: Draw the 3 vivid colored target points on top so they stay crystal clear
