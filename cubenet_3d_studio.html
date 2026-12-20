@@ -1551,13 +1551,18 @@
 
     // Painting must only use the front (+Z) face of each face tile. A box also has
     // thin side strips; their UVs are unrelated to the face texture and used to
-    // cause long stray jumps when the cursor crossed an edge.
+    // cause long stray jumps when the cursor crossed or clicked an edge.
     function firstFrontFaceHit(meshes) {
       const hits = raycaster.intersectObjects(meshes, false);
       for (const h of hits) {
         if (h.face && h.face.normal && h.face.normal.z > 0.5) return h;
       }
       return null;
+    }
+    function raycastFrontMeshes(list) {
+      raycaster.setFromCamera(ndc, camera);
+      const meshes = []; list.forEach(o => meshes.push(...o.faceMeshes));
+      return firstFrontFaceHit(meshes);
     }
     const uvToPx = uv => ({ x: uv.x * TEX_SIZE, y: (1 - uv.y) * TEX_SIZE });
 
@@ -1779,7 +1784,7 @@
       }
 
       if (activeTool === 'brush' || activeTool === 'line') {
-        const hit = raycastMeshes(studioObjects);
+        const hit = raycastFrontMeshes(studioObjects);
         if (hit && (e.button === 0 || e.button === 2)) {
           const obj = hit.object.userData.cubeObj, fi = hit.object.userData.faceIndex;
           selectStudioObject(obj);
@@ -1798,7 +1803,7 @@
       }
 
       if (activeTool === 'text' && e.button === 0) {
-        const hit = raycastMeshes(studioObjects);
+        const hit = raycastFrontMeshes(studioObjects);
         if (hit) {
           const obj = hit.object.userData.cubeObj, fi = hit.object.userData.faceIndex;
           selectStudioObject(obj);
