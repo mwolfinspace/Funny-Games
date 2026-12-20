@@ -131,6 +131,26 @@
       pointer-events: none; z-index: 900;
     }
 
+    /* Templates popup toggles */
+    .tpl-toggle {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 5px 10px; border-radius: 9999px; border: 1.5px solid #cbd5e1;
+      background: #f8fafc; color: #475569; font-size: 11px; font-weight: 800;
+      cursor: pointer; transition: all 0.14s ease; white-space: nowrap;
+    }
+    .tpl-toggle .dot {
+      width: 26px; height: 14px; border-radius: 9999px; background: #cbd5e1;
+      position: relative; transition: background 0.14s ease; flex-shrink: 0;
+    }
+    .tpl-toggle .dot::after {
+      content: ''; position: absolute; top: 1.5px; left: 1.5px;
+      width: 11px; height: 11px; border-radius: 50%; background: #fff;
+      transition: transform 0.14s ease; box-shadow: 0 1px 2px rgba(15,23,42,.25);
+    }
+    .tpl-toggle.on { background: #eff6ff; border-color: #2563eb; color: #1d4ed8; }
+    .tpl-toggle.on .dot { background: #2563eb; }
+    .tpl-toggle.on .dot::after { transform: translateX(12px); }
+
     /* Narrow screens: turn the top tool palette into a Photoshop-style left sidebar */
     @media (max-width: 900px) {
       #studioCenterIsland {
@@ -416,9 +436,17 @@
   <!-- ===================== QUICK TEMPLATES MODAL [N] ===================== -->
   <div id="templatesModal" class="hidden fixed inset-0 bg-slate-900/45 backdrop-blur-sm z-50 flex items-center justify-center p-4">
     <div class="bg-white/95 backdrop-blur rounded-3xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[88vh] flex flex-col overflow-hidden animate-pop">
-      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3 flex-wrap">
         <h3 id="tplModalTitle" class="text-base font-black text-slate-800"></h3>
-        <button id="closeTemplatesBtn" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold flex items-center justify-center cursor-pointer">✕</button>
+        <div class="flex items-center gap-2 flex-wrap">
+          <button id="tplNumbersToggle" type="button" class="tpl-toggle" aria-pressed="false">
+            <span class="dot"></span><span id="tplNumbersLabel">Numbers 1–6</span>
+          </button>
+          <button id="tplAnimToggle" type="button" class="tpl-toggle" aria-pressed="false">
+            <span class="dot"></span><span id="tplAnimLabel">Animation</span>
+          </button>
+          <button id="closeTemplatesBtn" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold flex items-center justify-center cursor-pointer">✕</button>
+        </div>
       </div>
       <div id="templatesGrid" class="p-4 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3"></div>
     </div>
@@ -455,8 +483,10 @@
         commitNet: 'Tạo',
         strokeHint: 'Phải: Xoá • Shift: Thẳng • Giữa: Xoay 3D',
         textHint: 'Bấm lên bất kỳ mặt nào để gõ chữ/số',
-        tplTitle: 'Kho mẫu: Khối 3D & 11 Hình phẳng hợp lệ (Hoạt ảnh 5s)',
-        tplCube3D: 'Khối lập phương 3D (1–6)',
+        tplTitle: 'Kho mẫu: Khối 3D & 11 Hình phẳng hợp lệ',
+        tplCube3D: 'Khối lập phương 3D',
+        tplNumbers: 'Số 1–6',
+        tplAnimate: 'Hoạt ảnh',
         helpTitle: 'Hướng dẫn & Phím tắt',
         setup1Title: 'Game 1: Hình phẳng nào đúng?',
         setup1Sub: 'Khối 3D bên trái → Chọn hình phẳng khớp trên lưới bên phải',
@@ -519,8 +549,10 @@
         commitNet: 'Create',
         strokeHint: 'Right: Erase • Shift: Line • Mid: Rotate 3D',
         textHint: 'Click any face to place text/numbers',
-        tplTitle: 'Templates: 3D Cube & All 11 Valid Nets (Live 5s Loop)',
-        tplCube3D: 'Ready 3D Cube (1–6)',
+        tplTitle: 'Templates: 3D Cube & All 11 Valid Nets',
+        tplCube3D: 'Ready 3D Cube',
+        tplNumbers: 'Numbers 1–6',
+        tplAnimate: 'Animation',
         helpTitle: 'Help & Keyboard Shortcuts',
         setup1Title: 'Game 1: Which 2D Net Matches?',
         setup1Sub: '3D cube on left → Pick matching 2D net on grid right',
@@ -582,6 +614,8 @@
       const t = I18N[lang];
       document.getElementById('btnLang').textContent = lang.toUpperCase();
       document.getElementById('tplModalTitle').textContent = t.tplTitle;
+      document.getElementById('tplNumbersLabel').textContent = t.tplNumbers;
+      document.getElementById('tplAnimLabel').textContent = t.tplAnimate;
       document.getElementById('helpModalTitle').textContent = t.helpTitle;
       document.getElementById('helpContent').innerHTML = t.helpHTML;
       document.getElementById('btnCommitGridLabel').textContent = t.commitNet;
@@ -1905,6 +1939,7 @@
     // 12. QUICK TEMPLATES MODAL [N] (SHARED OFFSCREEN WEBGL RENDERER!)
     // =========================================================================
     let tplOpen = false, tplItems = [];
+    let tplShowNumbers = false, tplAnimate = false;
     let offRenderer = null, offScene = null, offCam = null;
 
     function initOffscreenPreview() {
@@ -1943,12 +1978,12 @@
       btn.appendChild(c); btn.appendChild(lbl);
       btn.addEventListener('click', () => {
         closeTemplates();
-        spawnStudioObject(cells, { numbered: true, startFolded: ready3D });
+        spawnStudioObject(cells, { numbered: tplShowNumbers, startFolded: ready3D });
         setActiveTool('select'); SFX.validNet();
       });
       document.getElementById('templatesGrid').appendChild(btn);
 
-      const cube = new CubeNetObject(cells, { numbered: true, x: 0, y: 0, liftZ: 0.6, startFolded: ready3D });
+      const cube = new CubeNetObject(cells, { numbered: tplShowNumbers, x: 0, y: 0, liftZ: 0.6, startFolded: ready3D });
       // Center net visually inside preview camera
       let cx = 0, cy = 0; cube.relCells.forEach(p => { cx += p.dx; cy += p.dy; });
       cube.worldX = -cx / 6; cube.worldY = -cy / 6;
@@ -1967,10 +2002,12 @@
 
       for (const it of tplItems) {
         offScene.add(it.cube.worldGroup);
-        const t = it.ready3D ? 1 : ft;
+        const t = it.ready3D ? 1 : (tplAnimate ? ft : 0);
         it.cube.applyAnim(t, true);
-        if (t > 0.5) it.cube.rotGroup.quaternion.copy(getRevealQuat(tSec));
-        else it.cube.rotGroup.quaternion.copy(ID_QUAT);
+        if (t > 0.5) {
+          if (tplAnimate) it.cube.rotGroup.quaternion.copy(getRevealQuat(tSec));
+          else it.cube.rotGroup.quaternion.copy(ISO_QUAT);
+        } else it.cube.rotGroup.quaternion.copy(ID_QUAT);
 
         offRenderer.render(offScene, offCam);
         const ctx = it.canvas.getContext('2d');
@@ -1979,6 +2016,27 @@
         offScene.remove(it.cube.worldGroup);
       }
     }
+
+    function updateTplTogglesUI() {
+      const nt = document.getElementById('tplNumbersToggle');
+      nt.classList.toggle('on', tplShowNumbers);
+      nt.setAttribute('aria-pressed', String(tplShowNumbers));
+      const at = document.getElementById('tplAnimToggle');
+      at.classList.toggle('on', tplAnimate);
+      at.setAttribute('aria-pressed', String(tplAnimate));
+    }
+    document.getElementById('tplNumbersToggle').addEventListener('click', () => {
+      tplShowNumbers = !tplShowNumbers;
+      updateTplTogglesUI();
+      buildTemplates();
+      SFX.click();
+    });
+    document.getElementById('tplAnimToggle').addEventListener('click', () => {
+      tplAnimate = !tplAnimate;
+      updateTplTogglesUI();
+      SFX.click();
+    });
+    updateTplTogglesUI();
 
     function openTemplates() { buildTemplates(); document.getElementById('templatesModal').classList.remove('hidden'); tplOpen = true; SFX.click(); }
     function closeTemplates() { document.getElementById('templatesModal').classList.add('hidden'); tplOpen = false; }
