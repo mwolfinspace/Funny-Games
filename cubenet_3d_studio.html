@@ -750,6 +750,21 @@
       { id: '33',    name: '3-3 (Double)',    cells: [[2,1],[0,1],[1,1],[2,0],[3,0],[4,0]] }
     ];
 
+    // Largest flat-net footprint (in grid cells, relative to its centre).
+    // Used by game layout so every option keeps a non-overlapping 2D slot.
+    const MAX_NET_HALF = (() => {
+      let halfW = 0, halfH = 0;
+      for (const net of ALL_11_NETS) {
+        const xs = net.cells.map(c => c[0]), ys = net.cells.map(c => c[1]);
+        halfW = Math.max(halfW, (Math.max(...xs) - Math.min(...xs)) / 2 + 0.5);
+        halfH = Math.max(halfH, (Math.max(...ys) - Math.min(...ys)) / 2 + 0.5);
+      }
+      return { halfW, halfH };
+    })();
+    const GAME_FLAT_GAP_X = 1.4;
+    const GAME_FLAT_GAP_Y = 2.0;
+    const GAME_LABEL_GAP = 0.85;
+
     const vNeg = v => [-v[0], -v[1], -v[2]];
     const vKey = v => `${v[0]},${v[1]},${v[2]}`;
     const vCross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
@@ -1040,11 +1055,33 @@
         this.cells = this.relCells.map(c => [c.dx, c.dy]);
         this.sim = validateCubeNet(this.cells);
 
+        // Flat-net bounding box relative to face 0 (anchor). Used for game layout
+        // and labels so 2D nets and 3D cubes share the same visual center.
+        let minCX = Infinity, maxCX = -Infinity, minCY = Infinity, maxCY = -Infinity;
+        for (const c of this.relCells) {
+          minCX = Math.min(minCX, c.dx); maxCX = Math.max(maxCX, c.dx);
+          minCY = Math.min(minCY, c.dy); maxCY = Math.max(maxCY, c.dy);
+        }
+        this.flatBounds = {
+          centerX: (minCX + maxCX) / 2,
+          centerY: (minCY + maxCY) / 2,
+          halfW: (maxCX - minCX) / 2 + 0.5,
+          halfH: (maxCY - minCY) / 2 + 0.5
+        };
+        this.centerFlatBBox = !!opts.centerFlatBBox;
+
         this.scaleIdx = opts.scaleIdx !== undefined ? opts.scaleIdx : 1; // default 1.0
         this.scaleVal = opts.scale !== undefined ? opts.scale : SCALE_STEPS[this.scaleIdx];
         this.liftZMax = opts.liftZ || LIFT_Z_DEFAULT;
         this.autoSpin = !!opts.autoSpin;
         this.reveal5s = !!opts.reveal5s;
+        this.spinMode = opts.spinMode || (this.reveal5s ? 'reveal' : 'auto');
+        // Persistent rotate intent across 2D <-> 3D toggles: if rotation was on
+        // before folding flat, it resumes when the object is lifted back to 3D.
+        this.rotateWhen3D = opts.rotateWhen3D !== undefined
+          ? !!opts.rotateWhen3D
+          : (this.autoSpin || this.reveal5s);
+        this._syncRotationFlags();
         this.locked = false;
 
         this.worldX = snapToGrid(opts.x !== undefined ? opts.x : 0.5, this.scaleVal);
@@ -1161,17 +1198,33 @@
       addTo(parent) { parent.add(this.groundGroup); parent.add(this.worldGroup); }
       removeFrom(parent) { parent.remove(this.groundGroup); parent.remove(this.worldGroup); }
 
+      _syncRotationFlags() {
+        if (this.rotateWhen3D) {
+          if (this.spinMode === 'reveal') { this.reveal5s = true; this.autoSpin = false; }
+          else { this.autoSpin = true; this.reveal5s = false; }
+        } else {
+          this.autoSpin = false;
+          this.reveal5s = false;
+        }
+      }
+
+      setRotationEnabled(on, mode) {
+        this.rotateWhen3D = !!on;
+        if (mode) this.spinMode = mode;
+        this._syncRotationFlags();
+      }
+
       setFoldTarget(target) {
         this.targetAnimT = target;
         this.targetQuat = null;
         if (target === 0) {
           // CRITICAL: Always snap targetWorldX/Y to exact grid on unfold!
-          this.autoSpin = false;
-          this.reveal5s = false;
           this.targetWorldX = snapToGrid(this.worldX, this.scaleVal);
           this.targetWorldY = snapToGrid(this.worldY, this.scaleVal);
           this.unfoldStartQuat = this.rotGroup.quaternion.clone();
         }
+        // Keep the rotate intent: 3D -> 2D -> 3D resumes the same rotation state.
+        this._syncRotationFlags();
       }
 
       applyAnim(t, skipQuat = false) {
@@ -1184,7 +1237,10 @@
         const foldEase = foldP < 0.5 ? 2*foldP*foldP : 1 - Math.pow(-2*foldP + 2, 2)/2;
 
         const liftZ = THREE.MathUtils.lerp(0.012, this.liftZMax, liftEase);
-        this.worldGroup.position.set(this.worldX, this.worldY, liftZ);
+        // Center the flat 2D bounding box on worldX/worldY; folded cube is already centered there.
+        const flatShiftX = this.centerFlatBBox ? this.flatBounds.centerX * this.scaleVal * (1 - foldEase) : 0;
+        const flatShiftY = this.centerFlatBBox ? this.flatBounds.centerY * this.scaleVal * (1 - foldEase) : 0;
+        this.worldGroup.position.set(this.worldX - flatShiftX, this.worldY - flatShiftY, liftZ);
         this.worldGroup.scale.setScalar(this.scaleVal);
         this.groundGroup.position.set(this.worldX, this.worldY, 0);
 
@@ -1199,7 +1255,7 @@
         const sScale = THREE.MathUtils.lerp(0.92, 1.38, liftEase) * this.scaleVal;
         this.shadowMesh.scale.set(sScale, sScale, 1);
 
-        if (!skipQuat && !this.targetQuat && !this.autoSpin && !this.reveal5s) {
+        if (!skipQuat && !this.targetQuat) {
           if (this.targetAnimT === 0 && this.unfoldStartQuat) {
             this.rotGroup.quaternion.copy(ID_QUAT).slerp(this.unfoldStartQuat, foldEase);
           } else if (this.targetAnimT === 1 && this.animT < 1) {
@@ -1267,9 +1323,9 @@
             this.rotGroup.quaternion.copy(this.targetQuat);
             this.targetQuat = null;
           }
-        } else if (this.reveal5s && this.animT > 0.95) {
+        } else if (this.reveal5s && this.animT >= 0.999) {
           this.rotGroup.quaternion.copy(getRevealQuat(timeSec));
-        } else if (this.autoSpin && this.animT > 0.95) {
+        } else if (this.autoSpin && this.animT >= 0.999) {
           this.rotGroup.rotation.y += dt * 0.72;
           this.rotGroup.rotation.x += dt * 0.25;
         }
@@ -1277,7 +1333,7 @@
 
       snapToFace(faceIdx) {
         if (this.targetAnimT < 0.5) { this.setFoldTarget(1); SFX.whoosh(true); }
-        this.autoSpin = false;
+        this.setRotationEnabled(false);
         const b = this.sim.basis[faceIdx];
         const normal = new THREE.Vector3(b.n[0], b.n[1], b.n[2]).normalize();
         this.targetQuat = new THREE.Quaternion().setFromUnitVectors(normal, new THREE.Vector3(0, 0, 1));
@@ -1285,7 +1341,7 @@
 
       snapToIso() {
         if (this.targetAnimT < 0.5) { this.setFoldTarget(1); SFX.whoosh(true); }
-        this.autoSpin = false;
+        this.setRotationEnabled(false);
         this.targetQuat = ISO_QUAT.clone();
       }
 
@@ -1438,7 +1494,7 @@
         selectedObj.isSelected = true;
         selectedObj.updateHighlights();
         bar.classList.remove('hidden');
-        document.getElementById('ctxSpin').classList.toggle('active', selectedObj.autoSpin);
+        document.getElementById('ctxSpin').classList.toggle('active', selectedObj.rotateWhen3D);
         document.getElementById('ctxMove').classList.toggle('active', moveObjMode);
         document.getElementById('ctxScaleBadge').textContent = selectedObj.scaleVal + '×';
         document.getElementById('iconLocked').classList.toggle('hidden', !selectedObj.locked);
@@ -1774,7 +1830,8 @@
           const obj = hit.object.userData.cubeObj;
           if (obj.animT > 0.5 && (e.altKey || obj === gameState.promptObj)) {
             selectedObj = obj;
-            obj.reveal5s = false; obj.autoSpin = false; obj.targetQuat = null;
+            obj.targetQuat = null;
+            obj.setRotationEnabled(false);
             isRotatingCube = true;
             return;
           }
@@ -1790,7 +1847,8 @@
         const hit = raycastMeshes(studioObjects);
         if (hit && hit.object.userData.cubeObj.animT > 0.35) {
           selectStudioObject(hit.object.userData.cubeObj);
-          selectedObj.autoSpin = false; selectedObj.targetQuat = null;
+          selectedObj.targetQuat = null;
+          selectedObj.setRotationEnabled(false);
           isRotatingCube = true;
         } else {
           isPanning = true;
@@ -2001,7 +2059,7 @@
       const m = { select:'toolSelect', grid:'toolGrid', brush:'toolBrush', line:'toolLine', text:'toolText' };
       if (m[t]) document.getElementById(m[t]).classList.add('active');
       if (t === 'brush' || t === 'line' || t === 'text') {
-        studioObjects.forEach(o => o.autoSpin = false);
+        studioObjects.forEach(o => o.setRotationEnabled(false));
         if (selectedObj) document.getElementById('ctxSpin').classList.remove('active');
       }
       const sub = document.getElementById('subToolPill');
@@ -2111,9 +2169,10 @@
     });
     document.getElementById('ctxSpin').addEventListener('click', () => {
       if (!selectedObj) return;
-      selectedObj.autoSpin = !selectedObj.autoSpin;
-      if (selectedObj.autoSpin && selectedObj.targetAnimT < 0.5) { selectedObj.setFoldTarget(1); SFX.whoosh(true); }
-      document.getElementById('ctxSpin').classList.toggle('active', selectedObj.autoSpin);
+      const next = !selectedObj.rotateWhen3D;
+      selectedObj.setRotationEnabled(next, 'auto');
+      if (next && selectedObj.targetAnimT < 0.5) { selectedObj.setFoldTarget(1); SFX.whoosh(true); }
+      document.getElementById('ctxSpin').classList.toggle('active', selectedObj.rotateWhen3D);
       SFX.click();
     });
     document.getElementById('ctxMove').addEventListener('click', () => {
@@ -2189,7 +2248,9 @@
       const btn = document.createElement('button');
       btn.className = 'bg-slate-50 hover:bg-blue-50 border-2 border-slate-200 hover:border-blue-500 rounded-2xl p-2 flex flex-col items-center cursor-pointer transition';
       const c = document.createElement('canvas'); c.width = 220; c.height = 150;
-      c.className = 'w-full h-28 rounded-xl bg-white border border-slate-200';
+      // Soft blue-grey preview backdrop so white cube faces stay easy to see & pick.
+      c.className = 'w-full h-28 rounded-xl border border-slate-300';
+      c.style.background = 'linear-gradient(180deg, #e2e8f0 0%, #bfdbfe 100%)';
       const lbl = document.createElement('div');
       lbl.className = 'mt-1.5 text-xs font-bold text-slate-700';
       lbl.textContent = title;
@@ -2364,12 +2425,15 @@
     function toggleBadgeMode(badge, obj) {
       if (!obj) return;
       const next = obj.targetAnimT >= 0.5 ? 0 : 1;
-      obj.reveal5s = false;
-      obj.autoSpin = false;
       obj.targetQuat = null;
       obj.setFoldTarget(next);
       SFX.whoosh(next === 1);
       updateBadgeMode(badge, obj);
+    }
+
+    function makeGameBadgePos(obj, gap = GAME_LABEL_GAP) {
+      const halfH = obj.flatBounds ? obj.flatBounds.halfH * obj.scaleVal : 0.5;
+      return new THREE.Vector3(obj.worldX, obj.worldY - halfH - gap, 0.1);
     }
 
     function clearGameObjects() {
@@ -2432,27 +2496,40 @@
       const cols = n <= 4 ? 2 : (n <= 6 ? 3 : (n <= 8 ? 4 : 5));
       const rows = Math.ceil(n / cols);
       const isM1 = gameConfig.mode === 'game1';
-      const cellSpacingX = isM1 ? 5.5 : 3.8;
-      const cellSpacingY = isM1 ? 4.5 : 3.8;
+      // Lay out every game object using its full flat-2D footprint (even while
+      // currently folded 3D) so toggling 3D <-> 2D never causes overlap.
+      const promptScale = isM1 ? 1.5 : 1.0;
+      const optScale = 1.0;
+      const promptHalfW = MAX_NET_HALF.halfW * promptScale;
+      const promptHalfH = MAX_NET_HALF.halfH * promptScale;
+      const optHalfW = MAX_NET_HALF.halfW * optScale;
+      const optHalfH = MAX_NET_HALF.halfH * optScale;
+      const cellSpacingX = optHalfW * 2 + GAME_FLAT_GAP_X;
+      const cellSpacingY = optHalfH * 2 + GAME_FLAT_GAP_Y;
+      const sepPromptOpts = promptHalfW + optHalfW + GAME_FLAT_GAP_X;
       const rightWidth = (cols - 1) * cellSpacingX;
+      const totalSpanX = promptHalfW + sepPromptOpts + rightWidth + optHalfW;
       const totalHeight = (rows - 1) * cellSpacingY;
+      const gridSpanY = totalHeight + optHalfH * 2;
+      const centerY = 0.5;
 
-      const promptX = -(rightWidth / 2) - 4.5;
-      const promptY = 0.5;
-      const optionsStartX = promptX + 6.0;
+      const promptX = -totalSpanX / 2 + promptHalfW;
+      const promptY = centerY;
+      const optionsStartX = promptX + sepPromptOpts;
 
-      const arenaSpanX = Math.abs(promptX) + optionsStartX + rightWidth + 5.2;
-      const arenaSpanY = Math.max(9.0, totalHeight + 6.8);
+      const arenaSpanX = totalSpanX + 3.0;
+      const arenaSpanY = Math.max(9.5, gridSpanY + 3.2, promptHalfH * 2 + 3.2);
       const aspect = Math.max(0.7, renderer.domElement.clientWidth / Math.max(1, renderer.domElement.clientHeight));
       const fovRad = THREE.MathUtils.degToRad(camera.fov);
       const distY = (arenaSpanY / 2) / Math.tan(fovRad / 2);
       const distX = (arenaSpanX / 2) / (Math.tan(fovRad / 2) * aspect);
-      camState = { x: (promptX + optionsStartX + rightWidth) / 2, y: 0.5, z: Math.max(distX, distY, 12.5) };
+      camState = { x: 0, y: centerY, z: Math.max(distX, distY, 12.5) };
       applyCamera();
 
       const pObj = new CubeNetObject(baseNet.cells, {
-        specs: baseSpecs, x: promptX, y: promptY, scale: isM1 ? 1.5 : 1.0,
-        startFolded: isM1, liftZ: isM1 ? 3.2 : 2.5, reveal5s: isM1 && gameConfig.rotate3D
+        specs: baseSpecs, x: promptX, y: promptY, scale: promptScale,
+        startFolded: isM1, liftZ: isM1 ? 3.2 : 2.5, reveal5s: isM1 && gameConfig.rotate3D,
+        centerFlatBBox: true
       });
       if (isM1 && !gameConfig.rotate3D) pObj.rotGroup.quaternion.copy(ISO_QUAT);
       pObj.addTo(gameGroup);
@@ -2466,7 +2543,7 @@
         toggleBadgeMode(pBadge, pObj);
       });
       overlay.appendChild(pBadge);
-      gameState.badges.push({ el: pBadge, worldPos: new THREE.Vector3(promptX, promptY - (isM1 ? 2.4 : 2.1), 0.1) });
+      gameState.badges.push({ el: pBadge, worldPos: makeGameBadgePos(pObj, 0.75) });
 
       const rawOpts = [{ cells: baseNet.cells, specs: baseSpecs, isCorrect: true }];
       if (gameState.required === 2) {
@@ -2494,11 +2571,12 @@
 
       rawOpts.forEach((ro, idx) => {
         const col = idx % cols, row = Math.floor(idx / cols);
-        const ox = snapToGrid(optionsStartX + col * cellSpacingX, 1.0);
-        const oy = snapToGrid((totalHeight / 2) - row * cellSpacingY + 0.5, 1.0);
+        const ox = snapToGrid(optionsStartX + col * cellSpacingX, optScale);
+        const oy = snapToGrid(centerY + totalHeight / 2 - row * cellSpacingY, optScale);
         const obj = new CubeNetObject(ro.cells, {
-          specs: ro.specs, x: ox, y: oy, scale: isM1 ? 1.0 : 1.0,
-          startFolded: !isM1, liftZ: 2.3, reveal5s: !isM1
+          specs: ro.specs, x: ox, y: oy, scale: optScale,
+          startFolded: !isM1, liftZ: 2.3, reveal5s: !isM1,
+          centerFlatBBox: true
         });
         obj.addTo(gameGroup);
 
@@ -2510,7 +2588,7 @@
           toggleBadgeMode(badge, obj);
         });
         overlay.appendChild(badge);
-        gameState.badges.push({ el: badge, worldPos: new THREE.Vector3(ox, oy - (isM1 ? 1.9 : 1.65), 0.1) });
+        gameState.badges.push({ el: badge, worldPos: makeGameBadgePos(obj) });
         gameState.options.push(opt);
       });
     }
@@ -2548,8 +2626,7 @@
         opt.obj.overrideColor = 0x16a34a;
         opt.obj.updateHighlights();
 
-        opt.obj.reveal5s = false;
-        opt.obj.autoSpin = false;
+        opt.obj.targetQuat = null;
         opt.obj.setFoldTarget(gameConfig.mode === 'game1' ? 1 : 0);
         updateBadgeMode(opt.badge, opt.obj);
         SFX.whoosh(gameConfig.mode === 'game1');
@@ -2758,6 +2835,8 @@
         targetWorldX: o.targetWorldX, targetWorldY: o.targetWorldY,
         scaleIdx: o.scaleIdx, scaleVal: o.scaleVal,
         liftZMax: o.liftZMax, autoSpin: o.autoSpin, reveal5s: o.reveal5s,
+        rotateWhen3D: !!o.rotateWhen3D, spinMode: o.spinMode || 'auto',
+        centerFlatBBox: !!o.centerFlatBBox,
         locked: o.locked,
         animT: o.animT, targetAnimT: o.targetAnimT,
         quat: [o.rotGroup.quaternion.x, o.rotGroup.quaternion.y, o.rotGroup.quaternion.z, o.rotGroup.quaternion.w],
@@ -2832,6 +2911,11 @@
         scaleIdx: data.scaleIdx, scale: data.scaleVal,
         liftZ: data.liftZMax,
         autoSpin: !!data.autoSpin, reveal5s: !!data.reveal5s,
+        rotateWhen3D: data.rotateWhen3D !== undefined
+          ? !!data.rotateWhen3D
+          : (!!data.autoSpin || !!data.reveal5s),
+        spinMode: data.spinMode,
+        centerFlatBBox: data.centerFlatBBox !== undefined ? !!data.centerFlatBBox : isGame,
         startFolded: data.animT > 0.5,
         specs: isGame ? data.specs : null
       });
@@ -2901,7 +2985,7 @@
         toggleBadgeMode(pBadge, pObj);
       });
       overlay.appendChild(pBadge);
-      gameState.badges.push({ el: pBadge, worldPos: new THREE.Vector3(p.worldX, p.worldY - (isM1 ? 2.4 : 2.1), 0.1) });
+      gameState.badges.push({ el: pBadge, worldPos: makeGameBadgePos(pObj, 0.75) });
 
       (g.options || []).forEach((od, idx) => {
         const obj = createCubeFromState(od, gameGroup, true);
@@ -2915,7 +2999,7 @@
           toggleBadgeMode(badge, obj);
         });
         overlay.appendChild(badge);
-        gameState.badges.push({ el: badge, worldPos: new THREE.Vector3(od.worldX, od.worldY - (isM1 ? 1.9 : 1.65), 0.1) });
+        gameState.badges.push({ el: badge, worldPos: makeGameBadgePos(obj) });
         gameState.options.push(opt);
       });
 
