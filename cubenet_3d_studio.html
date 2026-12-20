@@ -2079,7 +2079,7 @@
       pBadge.className = 'game-badge prompt-badge';
       pBadge.textContent = I18N[lang].promptTag;
       overlay.appendChild(pBadge);
-      gameState.badges.push({ el: pBadge, obj: pObj });
+      gameState.badges.push({ el: pBadge, obj: pObj, homeWorld: new THREE.Vector3(promptX, promptY - (isM1 ? 2.4 : 2.1), 0.1) });
 
       const rawOpts = [{ cells: baseNet.cells, specs: baseSpecs, isCorrect: true }];
       if (gameState.required === 2) {
@@ -2121,7 +2121,7 @@
         const opt = { ...ro, obj, badge, found: false };
         badge.addEventListener('click', () => handleGameChoice(opt));
         overlay.appendChild(badge);
-        gameState.badges.push({ el: badge, obj });
+        gameState.badges.push({ el: badge, obj, homeWorld: new THREE.Vector3(ox, oy - (isM1 ? 1.9 : 1.65), 0.1) });
         gameState.options.push(opt);
       });
     }
@@ -2217,49 +2217,90 @@
           }
         }
       }
-      return { cx: (minX + maxX) / 2, bottom: maxY };
+      return { minX, maxX, minY, maxY, cx: (minX + maxX) / 2, bottom: maxY };
+    }
+
+    // Candidate blank-cell offsets (in grid units) for a label whose home spot is covered
+    const BADGE_OFFSETS = [
+      [0, -1], [0, -2], [-1, 0], [1, 0],
+      [-1, -1], [1, -1], [0, 1], [-1, 1], [1, 1],
+      [-2, 0], [2, 0], [0, -3], [0, 2], [0, 3],
+      [-2, -1], [2, -1], [-2, 1], [2, 1]
+    ];
+
+    function badgeRectsOverlap(ax, ay, aw, ah, bx, by, bw, bh, m = 4) {
+      return Math.abs(ax - bx) < (aw + bw) / 2 + m && Math.abs(ay - by) < (ah + bh) / 2 + m;
     }
 
     function updateProjectedBadges(dt = 0.016) {
       if (appMode === 'studio' || !gameState.active) return;
       const w = renderer.domElement.clientWidth, h = renderer.domElement.clientHeight;
-      const gap = 12, pad = 10, topSafe = 68;
-      const items = [];
+      const pad = 10, topSafe = 68;
+      const v = new THREE.Vector3();
+      const objRects = [];
       for (const b of gameState.badges) {
-        const rect = projectObjectBounds(b.obj, w, h);
-        if (!rect) continue;
-        const bw = b.el.offsetWidth || 38;
-        const bh = b.el.offsetHeight || 38;
-        const tx = Math.max(bw / 2 + pad, Math.min(w - bw / 2 - pad, rect.cx));
-        const ty = Math.max(topSafe + bh / 2, Math.min(h - bh / 2 - pad, rect.bottom + gap + bh / 2));
-        if (b.x === undefined) {
-          b.x = tx; b.y = ty;
-        } else {
-          const k = Math.min(1, dt * 14);
-          b.x += (tx - b.x) * k;
-          b.y += (ty - b.y) * k;
-        }
-        items.push({ b, bw, bh });
+        const r = projectObjectBounds(b.obj, w, h);
+        if (r) objRects.push(r);
       }
-      // Keep badges from overlapping each other (nudge the lower one down)
-      for (let iter = 0; iter < 3; iter++) {
-        for (let i = 0; i < items.length; i++) {
-          for (let j = i + 1; j < items.length; j++) {
-            const a = items[i], c = items[j];
-            const dx = Math.abs(a.b.x - c.b.x);
-            const dy = Math.abs(a.b.y - c.b.y);
-            const ox = (a.bw + c.bw) / 2 + 4 - dx;
-            const oy = (a.bh + c.bh) / 2 + 4 - dy;
-            if (ox > 0 && oy > 0) {
-              if (a.b.y <= c.b.y) c.b.y = Math.min(h - c.bh / 2 - pad, c.b.y + oy);
-              else a.b.y = Math.min(h - a.bh / 2 - pad, a.b.y + oy);
-            }
+      const blockedAt = (x, y, bw, bh, self) => {
+        if (x - bw / 2 < pad || x + bw / 2 > w - pad || y - bh / 2 < topSafe || y + bh / 2 > h - pad) return true;
+        for (const r of objRects) {
+          if (x + bw / 2 > r.minX - 4 && x - bw / 2 < r.maxX + 4 &&
+              y + bh / 2 > r.minY - 4 && y - bh / 2 < r.maxY + 4) return true;
+        }
+        for (const o of gameState.badges) {
+          if (o === self || o.x === undefined) continue;
+          if (badgeRectsOverlap(x, y, bw, bh, o.x, o.y, o.bw || 38, o.bh || 38, 4)) return true;
+        }
+        return false;
+      };
+
+      for (const b of gameState.badges) {
+        const bw = b.el.offsetWidth || 38, bh = b.el.offsetHeight || 38;
+        v.copy(b.homeWorld).project(camera);
+        const hx = (v.x * 0.5 + 0.5) * w;
+        const hy = (-v.y * 0.5 + 0.5) * h;
+        const homeBlocked = blockedAt(hx, hy, bw, bh, b);
+
+        if (b.mode === undefined) {
+          b.mode = homeBlocked ? 'alt' : 'home';
+        } else if (b.mode === 'home') {
+          if (homeBlocked) b.mode = 'alt';
+        } else {
+          // Stay on the blank cell; only jump back home once it has been clear briefly
+          if (homeBlocked) b.homeFreeT = 0;
+          else {
+            b.homeFreeT = (b.homeFreeT || 0) + dt;
+            if (b.homeFreeT > 0.35) b.mode = 'home';
           }
         }
-      }
-      for (const { b } of items) {
-        b.el.style.left = b.x + 'px';
-        b.el.style.top = b.y + 'px';
+
+        let px = hx, py = hy;
+        if (b.mode === 'alt') {
+          const altValid = b.altX !== undefined && !blockedAt(b.altX, b.altY, bw, bh, b);
+          if (!altValid) {
+            b.altX = undefined; b.altY = undefined;
+            for (const [dx, dy] of BADGE_OFFSETS) {
+              v.copy(b.homeWorld);
+              v.x += dx; v.y += dy;
+              v.project(camera);
+              const cx = (v.x * 0.5 + 0.5) * w;
+              const cy = (-v.y * 0.5 + 0.5) * h;
+              if (!blockedAt(cx, cy, bw, bh, b)) {
+                b.altX = cx; b.altY = cy;
+                break;
+              }
+            }
+          }
+          if (b.altX !== undefined) { px = b.altX; py = b.altY; }
+        } else {
+          b.altX = undefined; b.altY = undefined;
+          b.homeFreeT = 0;
+        }
+
+        b.x = px; b.y = py; b.bw = bw; b.bh = bh;
+        b.el.style.left = px + 'px';
+        b.el.style.top = py + 'px';
       }
     }
 
