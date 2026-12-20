@@ -471,6 +471,8 @@
   (() => {
     'use strict';
 
+    const SAVE_KEY = 'cubenet3d_session_v1';
+
     // =========================================================================
     // 1. I18N (VI / EN)
     // =========================================================================
@@ -1016,6 +1018,7 @@
     class CubeNetObject {
       constructor(cells, opts = {}) {
         this.id = 'c_' + Math.random().toString(36).slice(2, 9);
+        this.specs = opts.specs || null;
         // Normalize cells so face 0 is at (0, 0)
         const r0x = cells[0][0], r0y = cells[0][1];
         this.relCells = cells.map(c => ({ dx: c[0] - r0x, dy: c[1] - r0y }));
@@ -1380,6 +1383,7 @@
     COLORS.forEach(hex => {
       const b = document.createElement('button');
       b.className = 'swatch' + (hex === paintColor ? ' active' : '');
+      b.dataset.hex = hex;
       b.style.backgroundColor = hex;
       b.addEventListener('click', () => {
         paintColor = hex;
@@ -1430,7 +1434,12 @@
     }
 
     // Default crisp white cross net (1-6) perfectly aligned to integer grid!
-    spawnStudioObject(ALL_11_NETS[1].cells, { numbered: true, x: 0.5, y: 0.5, startFolded: false });
+    // (Skipped when a session snapshot exists; it will be restored on load.)
+    let hasSavedSession = false;
+    try { hasSavedSession = !!sessionStorage.getItem(SAVE_KEY); } catch (err) {}
+    if (!hasSavedSession) {
+      spawnStudioObject(ALL_11_NETS[1].cells, { numbered: true, x: 0.5, y: 0.5, startFolded: false });
+    }
 
     // Face Builder Draft Grid [G] with exact exterior polygon perimeter
     const draftCells = new Map();
@@ -2220,6 +2229,28 @@
     document.getElementById('optRotOn').addEventListener('click', () => { gameConfig.rotate3D=true; setOptStyle(optRotOn,optRotOff); SFX.click(); });
     document.getElementById('optRotOff').addEventListener('click', () => { gameConfig.rotate3D=false; setOptStyle(optRotOff,optRotOn); SFX.click(); });
 
+    function syncGameSetupUI() {
+      if (gameConfig.diff === 'med') {
+        setOptStyle(optDiffMed, optDiffEasy);
+        optChoicesWrap.classList.remove('hidden');
+      } else {
+        setOptStyle(optDiffEasy, optDiffMed);
+        optChoicesWrap.classList.add('hidden');
+      }
+      document.querySelectorAll('.choice-cnt-btn').forEach(b => {
+        b.className = parseInt(b.dataset.cnt, 10) === gameConfig.choices
+          ? 'choice-cnt-btn py-1.5 rounded-xl font-bold text-sm border-2 border-blue-600 bg-blue-50 text-blue-700 cursor-pointer'
+          : 'choice-cnt-btn py-1.5 rounded-xl font-bold text-sm border-2 border-slate-200 bg-white/80 text-slate-600 cursor-pointer';
+      });
+      document.querySelectorAll('.timer-btn').forEach(b => {
+        b.className = parseInt(b.dataset.sec, 10) === gameConfig.timerSec
+          ? 'timer-btn py-1.5 rounded-xl font-bold text-sm border-2 border-blue-600 bg-blue-50 text-blue-700 cursor-pointer'
+          : 'timer-btn py-1.5 rounded-xl font-bold text-sm border-2 border-slate-200 bg-white/80 text-slate-600 cursor-pointer';
+      });
+      if (gameConfig.rotate3D) setOptStyle(optRotOn, optRotOff);
+      else setOptStyle(optRotOff, optRotOn);
+    }
+
     function clearGameObjects() {
       while (gameGroup.children.length > 0) gameGroup.remove(gameGroup.children[0]);
       if (gameState.promptObj) { gameState.promptObj.dispose(); gameState.promptObj = null; }
@@ -2227,6 +2258,22 @@
       gameState.options = [];
       gameState.badges = [];
       document.getElementById('gameLabelsOverlay').innerHTML = '';
+    }
+
+    function startGameTimer(fromSec) {
+      clearInterval(gameState.timerId);
+      const tw = document.getElementById('hudTimerWrap');
+      if (gameConfig.timerSec > 0) {
+        gameState.timeLeft = fromSec;
+        tw.classList.remove('hidden');
+        document.getElementById('hudTimer').textContent = gameState.timeLeft + 's';
+        gameState.timerId = setInterval(() => {
+          gameState.timeLeft--;
+          document.getElementById('hudTimer').textContent = gameState.timeLeft + 's';
+          if (gameState.timeLeft <= 5 && gameState.timeLeft > 0) SFX.tick();
+          if (gameState.timeLeft <= 0) { clearInterval(gameState.timerId); showSummary(); }
+        }, 1000);
+      } else tw.classList.add('hidden');
     }
 
     function startGame() {
@@ -2237,19 +2284,7 @@
       document.getElementById('gameHUD').classList.remove('hidden');
       document.getElementById('gameLabelsOverlay').classList.remove('hidden');
 
-      clearInterval(gameState.timerId);
-      const tw = document.getElementById('hudTimerWrap');
-      if (gameConfig.timerSec > 0) {
-        gameState.timeLeft = gameConfig.timerSec;
-        tw.classList.remove('hidden');
-        document.getElementById('hudTimer').textContent = gameState.timeLeft + 's';
-        gameState.timerId = setInterval(() => {
-          gameState.timeLeft--;
-          document.getElementById('hudTimer').textContent = gameState.timeLeft + 's';
-          if (gameState.timeLeft <= 5 && gameState.timeLeft > 0) SFX.tick();
-          if (gameState.timeLeft <= 0) { clearInterval(gameState.timerId); showSummary(); }
-        }, 1000);
-      } else tw.classList.add('hidden');
+      startGameTimer(gameConfig.timerSec);
 
       buildGameRound();
       SFX.validNet();
@@ -2421,7 +2456,7 @@
     }
 
     function updateProjectedBadges() {
-      if (appMode === 'studio' || !gameState.active) return;
+      if (appMode === 'studio' || !gameState.promptObj) return;
       const w = renderer.domElement.clientWidth, h = renderer.domElement.clientHeight;
       const v = new THREE.Vector3();
       for (const b of gameState.badges) {
@@ -2586,8 +2621,296 @@
       tickConfetti();
     }
 
+    // =========================================================================
+    // 16. SESSION PERSISTENCE (survives F5 / reload; cleared when tab closes)
+    // =========================================================================
+    function serializeCubeState(o) {
+      return {
+        cells: o.relCells.map(c => [c.dx, c.dy]),
+        worldX: o.worldX, worldY: o.worldY,
+        targetWorldX: o.targetWorldX, targetWorldY: o.targetWorldY,
+        scaleIdx: o.scaleIdx, scaleVal: o.scaleVal,
+        liftZMax: o.liftZMax, autoSpin: o.autoSpin, reveal5s: o.reveal5s,
+        locked: o.locked,
+        animT: o.animT, targetAnimT: o.targetAnimT,
+        quat: [o.rotGroup.quaternion.x, o.rotGroup.quaternion.y, o.rotGroup.quaternion.z, o.rotGroup.quaternion.w],
+        targetQuat: o.targetQuat ? [o.targetQuat.x, o.targetQuat.y, o.targetQuat.z, o.targetQuat.w] : null,
+        overrideColor: o.overrideColor
+      };
+    }
+
+    function saveSession() {
+      const buildSnap = (canvasType, canvasQuality) => {
+        const snap = {
+          v: 1,
+          appMode,
+          activeTool,
+          lang,
+          sfxMuted,
+          tintIdx,
+          tplShowNumbers,
+          tplAnimate,
+          paintColor,
+          brushSize,
+          camState: { x: camState.x, y: camState.y, z: camState.z },
+          selectedIndex: selectedObj ? studioObjects.indexOf(selectedObj) : -1,
+          studio: studioObjects.map(o => Object.assign(serializeCubeState(o), {
+            canvases: o.faceCanvases.map((c, i) => {
+              const pending = o._pendingCanvasUrls && o._pendingCanvasUrls[i];
+              if (pending) return pending;
+              return canvasType ? c.toDataURL(canvasType, canvasQuality) : null;
+            })
+          })),
+          draft: Array.from(draftCells.values()).map(d => [d.x, d.y]),
+          gameConfig: Object.assign({}, gameConfig),
+          game: null
+        };
+        if (appMode !== 'studio' && gameState.promptObj) {
+          snap.game = {
+            active: gameState.active,
+            summaryVisible: !document.getElementById('gameSummaryModal').classList.contains('hidden'),
+            score: gameState.score, correctCount: gameState.correctCount,
+            wrongCount: gameState.wrongCount, roundWrong: gameState.roundWrong,
+            required: gameState.required, found: gameState.found,
+            timeLeft: gameState.timeLeft,
+            nextVisible: !document.getElementById('btnNextRoundHUD').classList.contains('hidden'),
+            prompt: Object.assign(serializeCubeState(gameState.promptObj), { specs: gameState.promptObj.specs }),
+            options: gameState.options.map(o => Object.assign(serializeCubeState(o.obj), {
+              specs: o.obj.specs, isCorrect: !!o.isCorrect, found: !!o.found, wrong: !!o.wrong
+            }))
+          };
+        }
+        return snap;
+      };
+      // Prefer crisp PNG; fall back to smaller WebP, then structure-only, if quota is exceeded.
+      try {
+        sessionStorage.setItem(SAVE_KEY, JSON.stringify(buildSnap('image/png')));
+      } catch (err) {
+        try {
+          sessionStorage.setItem(SAVE_KEY, JSON.stringify(buildSnap('image/webp', 0.85)));
+        } catch (err2) {
+          try {
+            sessionStorage.setItem(SAVE_KEY, JSON.stringify(buildSnap(null)));
+          } catch (err3) {
+            // Storage unavailable: skip saving silently
+          }
+        }
+      }
+    }
+
+    function createCubeFromState(data, parent, isGame = false) {
+      const obj = new CubeNetObject(data.cells, {
+        x: data.worldX, y: data.worldY,
+        scaleIdx: data.scaleIdx, scale: data.scaleVal,
+        liftZ: data.liftZMax,
+        autoSpin: !!data.autoSpin, reveal5s: !!data.reveal5s,
+        startFolded: data.animT > 0.5,
+        specs: isGame ? data.specs : null
+      });
+      obj.worldX = data.worldX; obj.worldY = data.worldY;
+      obj.targetWorldX = data.targetWorldX !== undefined ? data.targetWorldX : data.worldX;
+      obj.targetWorldY = data.targetWorldY !== undefined ? data.targetWorldY : data.worldY;
+      obj.scaleIdx = data.scaleIdx; obj.scaleVal = data.scaleVal;
+      obj.liftZMax = data.liftZMax;
+      obj.locked = !!data.locked;
+      obj.animT = data.animT; obj.targetAnimT = data.targetAnimT;
+      obj.applyAnim(data.animT, true);
+      if (data.quat) obj.rotGroup.quaternion.fromArray(data.quat);
+      if (data.targetQuat) obj.targetQuat = new THREE.Quaternion().fromArray(data.targetQuat);
+      obj.overrideColor = data.overrideColor !== undefined ? data.overrideColor : null;
+      obj.updateHighlights();
+      if (parent) obj.addTo(parent);
+      if (!isGame && Array.isArray(data.canvases)) {
+        // Keep the original URLs until the async image decode finishes so a quick
+        // second F5 doesn't overwrite the snapshot with blank canvases.
+        obj._pendingCanvasUrls = data.canvases.slice();
+        data.canvases.forEach((url, i) => {
+          if (!url) { obj._pendingCanvasUrls[i] = null; return; }
+          const img = new Image();
+          const done = () => {
+            if (obj._pendingCanvasUrls) obj._pendingCanvasUrls[i] = null;
+          };
+          img.onload = () => {
+            const fc = obj.faceCanvases[i];
+            if (fc) {
+              const ctx = fc.getContext('2d');
+              ctx.setTransform(1, 0, 0, 1, 0, 0);
+              ctx.clearRect(0, 0, TEX_SIZE, TEX_SIZE);
+              ctx.drawImage(img, 0, 0, TEX_SIZE, TEX_SIZE);
+              obj.faceTextures[i].needsUpdate = true;
+            }
+            done();
+          };
+          img.onerror = done;
+          img.src = url;
+        });
+      }
+      return obj;
+    }
+
+    function restoreGame(g) {
+      clearGameObjects();
+      gameState.active = !!g.active;
+      gameState.score = g.score || 0;
+      gameState.correctCount = g.correctCount || 0;
+      gameState.wrongCount = g.wrongCount || 0;
+      gameState.roundWrong = g.roundWrong || 0;
+      gameState.required = g.required || 1;
+      gameState.found = g.found || 0;
+      gameState.timeLeft = g.timeLeft || 0;
+
+      const isM1 = gameConfig.mode === 'game1';
+      const overlay = document.getElementById('gameLabelsOverlay');
+      overlay.innerHTML = '';
+
+      const p = g.prompt;
+      const pObj = createCubeFromState(p, gameGroup, true);
+      gameState.promptObj = pObj;
+      const pBadge = document.createElement('div');
+      pBadge.className = 'game-badge prompt-badge';
+      pBadge.textContent = I18N[lang].promptTag;
+      overlay.appendChild(pBadge);
+      gameState.badges.push({ el: pBadge, worldPos: new THREE.Vector3(p.worldX, p.worldY - (isM1 ? 2.4 : 2.1), 0.1) });
+
+      (g.options || []).forEach((od, idx) => {
+        const obj = createCubeFromState(od, gameGroup, true);
+        const badge = document.createElement('button');
+        badge.className = 'game-badge';
+        badge.textContent = String.fromCharCode(65 + idx);
+        if (od.found) badge.classList.add('correct');
+        if (od.wrong) { badge.classList.add('wrong'); markFacesWrong(obj); }
+        const opt = { cells: od.cells, specs: od.specs, isCorrect: !!od.isCorrect, obj, badge, found: !!od.found, wrong: !!od.wrong };
+        badge.addEventListener('click', () => handleGameChoice(opt));
+        overlay.appendChild(badge);
+        gameState.badges.push({ el: badge, worldPos: new THREE.Vector3(od.worldX, od.worldY - (isM1 ? 1.9 : 1.65), 0.1) });
+        gameState.options.push(opt);
+      });
+
+      document.getElementById('hudScore').textContent = gameState.score;
+      const mb = document.getElementById('hudMultiBadge');
+      if (gameState.required === 2) { mb.classList.remove('hidden'); mb.textContent = I18N[lang].findTwo(gameState.found); }
+      else mb.classList.add('hidden');
+
+      document.getElementById('btnNextRoundHUD').classList.toggle('hidden', !g.nextVisible);
+
+      const inGame = !!(g.active || g.summaryVisible);
+      document.getElementById('gameSetupOverlay').classList.toggle('hidden', inGame);
+      document.getElementById('gameHUD').classList.toggle('hidden', !inGame);
+      document.getElementById('gameLabelsOverlay').classList.toggle('hidden', !inGame);
+      document.getElementById('gameSummaryModal').classList.toggle('hidden', !g.summaryVisible);
+      if (g.summaryVisible) {
+        document.getElementById('sumScoreVal').textContent = gameState.score;
+        document.getElementById('sumCorrectVal').textContent = gameState.correctCount;
+        document.getElementById('sumWrongVal').textContent = gameState.wrongCount;
+      }
+      if (inGame) {
+        if (g.active && gameConfig.timerSec > 0 && gameState.timeLeft <= 0) {
+          showSummary();
+        } else if (g.active && gameConfig.timerSec > 0) {
+          startGameTimer(gameState.timeLeft);
+        } else {
+          clearInterval(gameState.timerId);
+          document.getElementById('hudTimerWrap').classList.add('hidden');
+        }
+      } else {
+        clearInterval(gameState.timerId);
+        updateGameSetupLabels();
+      }
+      syncGameSetupUI();
+      updateProjectedBadges();
+    }
+
+    function restoreSession() {
+      let snap = null;
+      try {
+        const raw = sessionStorage.getItem(SAVE_KEY);
+        if (!raw) return false;
+        snap = JSON.parse(raw);
+      } catch (err) { return false; }
+      if (!snap || snap.v !== 1) return false;
+
+      const prevMuted = sfxMuted;
+      sfxMuted = true;
+      try {
+        if (snap.lang === 'vi' || snap.lang === 'en') lang = snap.lang;
+        if (typeof snap.tintIdx === 'number' && snap.tintIdx >= 0 && snap.tintIdx < GRID_THEMES.length) {
+          tintIdx = snap.tintIdx; rebuildGrid();
+        }
+        if (typeof snap.tplShowNumbers === 'boolean') tplShowNumbers = snap.tplShowNumbers;
+        if (typeof snap.tplAnimate === 'boolean') tplAnimate = snap.tplAnimate;
+        updateTplTogglesUI();
+        if (typeof snap.paintColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(snap.paintColor)) {
+          paintColor = snap.paintColor;
+          document.getElementById('customColorInput').value = paintColor;
+          document.querySelectorAll('.swatch').forEach(s => {
+            s.classList.toggle('active', s.dataset.hex === paintColor);
+          });
+        }
+        if (typeof snap.brushSize === 'number' && snap.brushSize >= 4 && snap.brushSize <= 52) {
+          brushSize = snap.brushSize;
+          document.getElementById('brushSizeSlider').value = brushSize;
+          document.getElementById('brushSizeVal').textContent = brushSize;
+        }
+
+        studioObjects.forEach(o => { o.removeFrom(studioGroup); o.dispose(); });
+        studioObjects = [];
+        selectedObj = null;
+        if (Array.isArray(snap.studio)) {
+          snap.studio.forEach(data => {
+            studioObjects.push(createCubeFromState(data, studioGroup, false));
+          });
+        }
+
+        clearDraft();
+        if (Array.isArray(snap.draft)) snap.draft.forEach(([gx, gy]) => toggleDraftCell(gx, gy));
+
+        if (snap.gameConfig) Object.assign(gameConfig, snap.gameConfig);
+        syncGameSetupUI();
+
+        switchMode(snap.appMode === 'game1' || snap.appMode === 'game2' ? snap.appMode : 'studio');
+
+        if (snap.camState && typeof snap.camState.z === 'number') {
+          camState = { x: snap.camState.x, y: snap.camState.y, z: snap.camState.z };
+          applyCamera();
+        }
+
+        if (appMode === 'studio') {
+          if (snap.selectedIndex >= 0 && studioObjects[snap.selectedIndex]) {
+            selectStudioObject(studioObjects[snap.selectedIndex]);
+          } else {
+            selectStudioObject(studioObjects[studioObjects.length - 1] || null);
+          }
+          const tool = ['select', 'grid', 'brush', 'line', 'text'].includes(snap.activeTool) ? snap.activeTool : 'select';
+          setActiveTool(tool);
+        } else if (snap.game) {
+          restoreGame(snap.game);
+        } else {
+          updateGameSetupLabels();
+          syncGameSetupUI();
+        }
+      } catch (err) {
+        console.error('Session restore failed:', err);
+        sfxMuted = prevMuted;
+        return false;
+      }
+      sfxMuted = typeof snap.sfxMuted === 'boolean' ? snap.sfxMuted : prevMuted;
+      document.getElementById('iconSoundOn').classList.toggle('hidden', sfxMuted);
+      document.getElementById('iconSoundOff').classList.toggle('hidden', !sfxMuted);
+      return true;
+    }
+
+    window.addEventListener('beforeunload', saveSession);
+    window.addEventListener('pagehide', saveSession);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') saveSession();
+    });
+
     window.onload = () => {
       resize();
+      const restored = restoreSession();
+      if (!restored && studioObjects.length === 0) {
+        spawnStudioObject(ALL_11_NETS[1].cells, { numbered: true, x: 0.5, y: 0.5, startFolded: false });
+      }
       applyLanguage();
       requestAnimationFrame(animate);
     };
