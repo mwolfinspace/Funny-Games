@@ -1548,6 +1548,17 @@
       const hits = raycaster.intersectObjects(meshes, false);
       return hits.length ? hits[0] : null;
     }
+
+    // Painting must only use the front (+Z) face of each face tile. A box also has
+    // thin side strips; their UVs are unrelated to the face texture and used to
+    // cause long stray jumps when the cursor crossed an edge.
+    function firstFrontFaceHit(meshes) {
+      const hits = raycaster.intersectObjects(meshes, false);
+      for (const h of hits) {
+        if (h.face && h.face.normal && h.face.normal.z > 0.5) return h;
+      }
+      return null;
+    }
     const uvToPx = uv => ({ x: uv.x * TEX_SIZE, y: (1 - uv.y) * TEX_SIZE });
 
     // Extend the cursor onto the face's infinite plane when it leaves the face,
@@ -1579,7 +1590,7 @@
     // the ray-plane projection lets lines run off-canvas; on a folded cube clamp to
     // the face so projecting onto the plane never creates a huge stray line.
     function lineEndpointUV(obj, fi, ray) {
-      const hit = raycaster.intersectObject(obj.faceMeshes[fi], false)[0];
+      const hit = firstFrontFaceHit([obj.faceMeshes[fi]]);
       if (hit) return hit.uv;
       const p = facePlaneUV(obj, fi, ray);
       if (!p) return null;
@@ -1877,7 +1888,7 @@
       } else if ((isPainting || isErasing) && paintObj) {
         updateNDC(e);
         raycaster.setFromCamera(ndc, camera);
-        const hit = raycaster.intersectObjects(paintObj.faceMeshes, false)[0];
+        const hit = firstFrontFaceHit(paintObj.faceMeshes);
         if (hit) {
           const fi = hit.object.userData.faceIndex;
           if (fi === paintFace) {
