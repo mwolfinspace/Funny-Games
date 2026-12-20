@@ -1566,6 +1566,87 @@
       );
     }
 
+    // Cross-face brush bridging: continue a stroke seamlessly over a shared cube edge
+    const _bridgeC0 = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    const _bridgeC1 = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    const _bridgeUVs = [[0,0],[1,0],[1,1],[0,1]];
+    const FACE_SIDES = [
+      { ua: [0,0], ub: [1,0], ca: 0, cb: 1 },
+      { ua: [1,0], ub: [1,1], ca: 1, cb: 2 },
+      { ua: [1,1], ub: [0,1], ca: 2, cb: 3 },
+      { ua: [0,1], ub: [0,0], ca: 3, cb: 0 }
+    ];
+    function getFaceCorners(obj, fi, out) {
+      const mesh = obj.faceMeshes[fi];
+      mesh.updateWorldMatrix(true, false);
+      const p = mesh.geometry.parameters || {};
+      const w = p.width || 0.996, h = p.height || 0.996, d = p.depth || 0.022;
+      const z = d / 2;
+      for (let i = 0; i < 4; i++) {
+        out[i].set(
+          (_bridgeUVs[i][0] - 0.5) * w,
+          (_bridgeUVs[i][1] - 0.5) * h,
+          z
+        ).applyMatrix4(mesh.matrixWorld);
+      }
+    }
+    function bridgeStrokeToFace(obj, fi0, uv0, fi1, uv1, erase, ray) {
+      getFaceCorners(obj, fi0, _bridgeC0);
+      getFaceCorners(obj, fi1, _bridgeC1);
+      const tolSq = 0.12 * 0.12;
+      let found = null;
+      for (const s0 of FACE_SIDES) {
+        const a0 = _bridgeC0[s0.ca], b0 = _bridgeC0[s0.cb];
+        for (const s1 of FACE_SIDES) {
+          const a1 = _bridgeC1[s1.ca], b1 = _bridgeC1[s1.cb];
+          const direct = a0.distanceToSquared(a1) < tolSq && b0.distanceToSquared(b1) < tolSq;
+          const rev = a0.distanceToSquared(b1) < tolSq && b0.distanceToSquared(a1) < tolSq;
+          if (direct || rev) { found = { s0, s1, rev }; break; }
+        }
+        if (found) break;
+      }
+      if (!found) {
+        strokeSeg(obj, fi1, uv1, uv1, erase);
+        return;
+      }
+      const { s0, s1, rev } = found;
+      const target = facePlaneUV(obj, fi0, ray);
+      if (!target) {
+        strokeSeg(obj, fi1, uv1, uv1, erase);
+        return;
+      }
+      const a = s0.ua, b = s0.ub;
+      let t = null;
+      if (Math.abs(b[0] - a[0]) < 1e-6) {
+        const den = target.x - uv0.x;
+        if (Math.abs(den) > 1e-6) t = (a[0] - uv0.x) / den;
+      } else {
+        const den = target.y - uv0.y;
+        if (Math.abs(den) > 1e-6) t = (a[1] - uv0.y) / den;
+      }
+      if (t === null || t < 0 || t > 1.05) {
+        strokeSeg(obj, fi0, uv0, target, erase);
+        strokeSeg(obj, fi1, uv1, uv1, erase);
+        return;
+      }
+      t = Math.max(0, Math.min(1, t));
+      const oldEdge = new THREE.Vector2(
+        uv0.x + (target.x - uv0.x) * t,
+        uv0.y + (target.y - uv0.y) * t
+      );
+      let s = Math.abs(b[0] - a[0]) < 1e-6
+        ? (oldEdge.y - a[1]) / (b[1] - a[1])
+        : (oldEdge.x - a[0]) / (b[0] - a[0]);
+      s = Math.max(0, Math.min(1, s));
+      if (rev) s = 1 - s;
+      const newEdge = new THREE.Vector2(
+        s1.ua[0] + (s1.ub[0] - s1.ua[0]) * s,
+        s1.ua[1] + (s1.ub[1] - s1.ua[1]) * s
+      );
+      strokeSeg(obj, fi0, uv0, oldEdge, erase);
+      strokeSeg(obj, fi1, newEdge, uv1, erase);
+    }
+
     function strokeSeg(obj, fi, uvA, uvB, erase) {
       const ctx = obj.faceCanvases[fi].getContext('2d');
       const a = uvToPx(uvA), b = uvToPx(uvB);
@@ -1751,14 +1832,32 @@
         }
         return;
       }
-      if ((isPainting || isErasing || isDrawingLine) && paintObj) {
+      if (isDrawingLine && paintObj) {
         updateNDC(e);
         raycaster.setFromCamera(ndc, camera);
         const hit = raycaster.intersectObject(paintObj.faceMeshes[paintFace], false)[0];
         const uv = hit ? hit.uv : facePlaneUV(paintObj, paintFace, raycaster.ray);
-        if (uv) {
-          if (isDrawingLine) previewGhostLine(paintObj, paintFace, lineStartUV, uv);
-          else { strokeSeg(paintObj, paintFace, lastUV, uv, isErasing); lastUV = uv.clone(); }
+        if (uv) previewGhostLine(paintObj, paintFace, lineStartUV, uv);
+      } else if ((isPainting || isErasing) && paintObj) {
+        updateNDC(e);
+        raycaster.setFromCamera(ndc, camera);
+        const hit = raycaster.intersectObjects(paintObj.faceMeshes, false)[0];
+        if (hit) {
+          const fi = hit.object.userData.faceIndex;
+          if (fi === paintFace) {
+            strokeSeg(paintObj, paintFace, lastUV, hit.uv, isErasing);
+            lastUV = hit.uv.clone();
+          } else {
+            bridgeStrokeToFace(paintObj, paintFace, lastUV, fi, hit.uv, isErasing, raycaster.ray);
+            paintFace = fi;
+            lastUV = hit.uv.clone();
+          }
+        } else {
+          const uv = facePlaneUV(paintObj, paintFace, raycaster.ray);
+          if (uv) {
+            strokeSeg(paintObj, paintFace, lastUV, uv, isErasing);
+            lastUV = uv.clone();
+          }
         }
       }
     });
