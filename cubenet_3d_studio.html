@@ -283,6 +283,9 @@
       <button id="btnZoomIn" class="tool-btn" data-tip-vi="Phóng to" data-tip-en="Zoom In" data-key="+">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
       </button>
+      <button id="btnFoldSpeed" class="tool-btn" data-tip-vi="Thời gian gấp/mở 2D↔3D (bấm để đổi: 1s → 2s → 4s → 6s)" data-tip-en="2D↔3D fold/unfold duration (click to cycle: 1s → 2s → 4s → 6s)">
+        <span id="foldSpeedVal" class="text-[11px] font-black">2s</span>
+      </button>
       <div class="w-px h-5 bg-slate-300/80 mx-0.5"></div>
       <button id="btnSound" class="tool-btn" data-tip-vi="Bật / Tắt âm thanh" data-tip-en="Toggle Sound" data-key="M">
         <span id="iconSoundOn">🔊</span><span id="iconSoundOff" class="hidden">🔇</span>
@@ -634,6 +637,7 @@
       document.getElementById('btnNextRoundHUD').textContent = t.nextRound;
       updateGridBuilderHUD();
       updateGameSetupLabels();
+      updateFoldSpeedUI();
     }
 
     // =========================================================================
@@ -722,6 +726,9 @@
     // 4. EXACT 2D↔3D CUBE NET MATH & GRID SNAPPING
     // =========================================================================
     const SCALE_STEPS = [0.5, 1.0, 1.5, 2.0];
+    // Universal 2D <-> 3D fold/unfold duration in seconds (cycles 1s -> 2s -> 4s -> 6s -> 1s)
+    const FOLD_DURATIONS = [1, 2, 4, 6];
+    let foldDurationSec = 2;
     function snapToGrid(val, scale = 1) {
       if (Math.abs(scale - 0.5) < 0.01) return Math.round((val - 0.25) * 2) / 2 + 0.25;
       const half = scale * 0.5;
@@ -1236,7 +1243,7 @@
       update(dt, timeSec) {
         const prevT = this.animT;
         if (Math.abs(this.animT - this.targetAnimT) > 0.001) {
-          const speed = 1.15;
+          const speed = 1 / foldDurationSec;
           // Smoothly lerp worldX/worldY toward snapped grid position during unfold
           if (this.targetAnimT === 0) {
             this.worldX = THREE.MathUtils.lerp(this.worldX, this.targetWorldX, Math.min(1, dt * 10));
@@ -2078,6 +2085,24 @@
     document.getElementById('btnZoomOut').addEventListener('click', () => { camState.z += 2.5; applyCamera(); SFX.click(); });
     document.getElementById('btnResetView').addEventListener('click', () => { camState = { x: 0.5, y: 0.5, z: 16 }; applyCamera(); SFX.click(); });
 
+    function updateFoldSpeedUI() {
+      const val = document.getElementById('foldSpeedVal');
+      if (val) val.textContent = foldDurationSec + 's';
+      const btn = document.getElementById('btnFoldSpeed');
+      if (btn) {
+        btn.setAttribute('aria-label', (lang === 'vi' ? 'Thời gian gấp/mở 2D–3D: ' : '2D–3D fold/unfold duration: ') + foldDurationSec + 's');
+        btn.setAttribute('data-tip-vi', `Thời gian gấp/mở 2D↔3D: ${foldDurationSec}s (bấm để đổi: 1s → 2s → 4s → 6s)`);
+        btn.setAttribute('data-tip-en', `2D↔3D fold/unfold duration: ${foldDurationSec}s (click to cycle: 1s → 2s → 4s → 6s)`);
+      }
+    }
+    document.getElementById('btnFoldSpeed').addEventListener('click', () => {
+      const idx = FOLD_DURATIONS.indexOf(foldDurationSec);
+      foldDurationSec = FOLD_DURATIONS[(idx + 1) % FOLD_DURATIONS.length];
+      updateFoldSpeedUI();
+      SFX.click();
+    });
+    updateFoldSpeedUI();
+
     document.getElementById('ctxFold').addEventListener('click', () => {
       if (!selectedObj || selectedObj.locked) return;
       const next = selectedObj.targetAnimT > 0.5 ? 0 : 1;
@@ -2185,13 +2210,16 @@
 
     function renderTemplatePreviews(tSec) {
       if (!tplOpen || !offRenderer) return;
-      // 13s loop: 5s flat -> 1.5s fold -> 5s folded -> 1.5s unfold
-      const cyc = tSec % 13.0;
+      // Loop: hold flat -> fold -> hold folded -> unfold, using the global fold duration
+      const foldDur = foldDurationSec;
+      const holdDur = 2.5;
+      const cycLen = foldDur * 2 + holdDur * 2;
+      const cyc = tSec % cycLen;
       let ft = 0;
-      if (cyc < 5.0) ft = 0;
-      else if (cyc < 6.5) ft = (cyc - 5.0) / 1.5;
-      else if (cyc < 11.5) ft = 1;
-      else ft = 1 - (cyc - 11.5) / 1.5;
+      if (cyc < holdDur) ft = 0;
+      else if (cyc < holdDur + foldDur) ft = (cyc - holdDur) / foldDur;
+      else if (cyc < holdDur * 2 + foldDur) ft = 1;
+      else ft = 1 - (cyc - holdDur * 2 - foldDur) / foldDur;
 
       for (const it of tplItems) {
         offScene.add(it.cube.worldGroup);
@@ -2749,6 +2777,7 @@
           tintIdx,
           tplShowNumbers,
           tplAnimate,
+          foldDurationSec,
           paintColor,
           brushSize,
           camState: { x: camState.x, y: camState.y, z: camState.z },
@@ -2942,7 +2971,9 @@
         }
         if (typeof snap.tplShowNumbers === 'boolean') tplShowNumbers = snap.tplShowNumbers;
         if (typeof snap.tplAnimate === 'boolean') tplAnimate = snap.tplAnimate;
+        if (FOLD_DURATIONS.includes(snap.foldDurationSec)) foldDurationSec = snap.foldDurationSec;
         updateTplTogglesUI();
+        updateFoldSpeedUI();
         if (typeof snap.paintColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(snap.paintColor)) {
           paintColor = snap.paintColor;
           document.getElementById('customColorInput').value = paintColor;
