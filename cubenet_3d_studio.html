@@ -1,0 +1,2314 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>CubeNet 3D Studio</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100vw; height: 100vh; overflow: hidden;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: #e8f0f8; color: #0f172a;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.45); border-radius: 9999px; }
+
+    /* Frosted glass floating pills */
+    .glass-pill {
+      background: rgba(255, 255, 255, 0.72);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.38);
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.10);
+    }
+
+    /* Icon buttons */
+    .tool-btn {
+      position: relative;
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 36px; height: 36px; border-radius: 10px;
+      color: #334155; background: transparent;
+      transition: all 0.14s ease; cursor: pointer; border: 1.5px solid transparent;
+      flex-shrink: 0; font-size: 16px;
+    }
+    .tool-btn:hover { background: rgba(226, 232, 240, 0.75); color: #0f172a; transform: translateY(-1px); }
+    .tool-btn.active {
+      background: #2563eb; color: #ffffff;
+      box-shadow: 0 3px 10px rgba(37, 99, 235, 0.35);
+    }
+    .tool-btn .kbd {
+      position: absolute; right: 2px; bottom: 1px;
+      font-size: 8.5px; font-weight: 800; line-height: 1;
+      opacity: 0.65; pointer-events: none;
+    }
+    .tool-btn.active .kbd { opacity: 0.95; color: #dbeafe; }
+
+    /* Color swatches */
+    .swatch {
+      width: 20px; height: 20px; border-radius: 9999px;
+      border: 2px solid rgba(15, 23, 42, 0.22);
+      cursor: pointer; transition: transform 0.12s ease, box-shadow 0.12s ease;
+      flex-shrink: 0;
+    }
+    .swatch:hover { transform: scale(1.16); }
+    .swatch.active {
+      transform: scale(1.18);
+      box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px #2563eb;
+    }
+
+    /* Context bar buttons */
+    .ctx-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 34px; height: 34px; padding: 0 7px; border-radius: 9px;
+      color: #334155; font-size: 13px; font-weight: 800;
+      transition: all 0.14s ease; cursor: pointer; flex-shrink: 0;
+    }
+    .ctx-btn:hover { background: rgba(226, 232, 240, 0.85); color: #0f172a; }
+    .ctx-btn.active { background: #2563eb; color: #ffffff; }
+    .ctx-btn.danger:hover { background: #fee2e2; color: #dc2626; }
+
+    /* Global unclipped tooltip portal */
+    #global-tooltip {
+      position: fixed; z-index: 99999; pointer-events: none;
+      background: rgba(15, 23, 42, 0.94); color: #f8fafc;
+      font-size: 11.5px; font-weight: 600; line-height: 1.25;
+      padding: 6px 10px; border-radius: 9px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.30);
+      white-space: nowrap; opacity: 0; transform: scale(0.96);
+      transition: opacity 0.12s ease, transform 0.12s ease;
+      display: flex; align-items: center; gap: 6px;
+    }
+    #global-tooltip.show { opacity: 1; transform: scale(1); }
+    #global-tooltip .tip-kbd {
+      background: rgba(255, 255, 255, 0.16); color: #bfdbfe;
+      padding: 1px 5px; border-radius: 5px; font-size: 10px; font-weight: 800;
+    }
+
+    /* Projected Game Label Badges */
+    .game-badge {
+      position: absolute; transform: translate(-50%, -50%);
+      min-width: 38px; height: 38px; padding: 0 11px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(6px);
+      color: #0f172a; border: 2.5px solid #1e293b;
+      font-weight: 900; font-size: 18px; line-height: 1;
+      display: inline-flex; align-items: center; justify-content: center;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.16);
+      cursor: pointer; pointer-events: auto;
+      transition: transform 0.14s ease, background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+    }
+    .game-badge:hover { transform: translate(-50%, -50%) scale(1.1); border-color: #2563eb; color: #2563eb; }
+    .game-badge.correct { background: #16a34a; border-color: #14532d; color: #ffffff; transform: translate(-50%, -50%) scale(1.08); }
+    .game-badge.wrong { background: #ef4444; border-color: #991b1b; color: #ffffff; animation: badgeShake 0.4s ease-in-out; }
+    .game-badge.prompt-badge {
+      background: #0f172a; color: #ffffff; border-color: #0f172a;
+      font-size: 12px; letter-spacing: 0.05em; height: 30px; pointer-events: none;
+    }
+
+    @keyframes badgeShake {
+      0%, 100% { transform: translate(-50%, -50%) translateX(0); }
+      20% { transform: translate(-50%, -50%) translateX(-9px); }
+      40% { transform: translate(-50%, -50%) translateX(9px); }
+      60% { transform: translate(-50%, -50%) translateX(-6px); }
+      80% { transform: translate(-50%, -50%) translateX(6px); }
+    }
+    @keyframes popIn {
+      0% { transform: scale(0.94); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .animate-pop { animation: popIn 0.18s cubic-bezier(0.16, 1, 0.3, 1); }
+
+    #confettiCanvas {
+      position: fixed; inset: 0; width: 100vw; height: 100vh;
+      pointer-events: none; z-index: 900;
+    }
+  </style>
+</head>
+<body class="relative w-screen h-screen overflow-hidden">
+
+  <!-- ===================== FULL-VIEWPORT 3D DRAFTING GRID ===================== -->
+  <div id="webglWrap" class="fixed inset-0 w-screen h-screen z-0"></div>
+
+  <!-- Projected High-DPI HTML Labels Overlay for Game Modes -->
+  <div id="gameLabelsOverlay" class="pointer-events-none fixed inset-0 overflow-hidden z-20 hidden"></div>
+
+  <!-- ===================== FLOATING TOP GLASS ISLANDS ===================== -->
+  <div class="fixed top-3 left-3 right-3 pointer-events-none flex items-start justify-between gap-2 z-40">
+    <!-- Left Island: Mode Switcher -->
+    <div class="glass-pill pointer-events-auto rounded-2xl p-1 flex items-center gap-1">
+      <a href="index.html" class="tool-btn" data-tip-vi="Về trang chủ" data-tip-en="Back to Home" aria-label="Back to home">
+        <span>🏠</span>
+      </a>
+      <div class="w-px h-6 bg-slate-300/80 shrink-0"></div>
+      <button id="modeStudioBtn" class="tool-btn active" data-tip-vi="Studio tự do" data-tip-en="Free Studio" data-key="1">
+        <span>🧊</span><span class="kbd">1</span>
+      </button>
+      <button id="modeGame1Btn" class="tool-btn" data-tip-vi="Game 1: Khối 3D → Tìm hình phẳng" data-tip-en="Game 1: 3D Cube → Find 2D Net" data-key="2">
+        <span>🧩</span><span class="kbd">2</span>
+      </button>
+      <button id="modeGame2Btn" class="tool-btn" data-tip-vi="Game 2: Hình phẳng → Tìm khối 3D" data-tip-en="Game 2: 2D Net → Find 3D Cube" data-key="3">
+        <span>🎲</span><span class="kbd">3</span>
+      </button>
+    </div>
+
+    <!-- Center Island: Studio Tools + 12 Swatches -->
+    <div id="studioCenterIsland" class="glass-pill pointer-events-auto rounded-2xl px-1.5 py-1 flex items-center gap-1.5 max-w-[66vw] overflow-x-auto">
+      <div class="flex items-center gap-0.5">
+        <button id="toolSelect" class="tool-btn active" data-tip-vi="Chọn & Di chuyển vùng nhìn" data-tip-en="Select & Pan Grid" data-key="V">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l7.07 16.97 2.51-7.39 7.39-2.51L3 3z"/><path d="M13 13l6 6"/></svg>
+          <span class="kbd">V</span>
+        </button>
+        <button id="toolGrid" class="tool-btn" data-tip-vi="Tạo mặt trên lưới (6 ô)" data-tip-en="Face Builder (6-Square Net)" data-key="G">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+          <span class="kbd">G</span>
+        </button>
+        <button id="toolBrush" class="tool-btn" data-tip-vi="Cọ vẽ (Trái: Vẽ, Phải: Xoá, Giữa: Xoay 3D)" data-tip-en="Brush (L: Draw, R: Erase, M: Rotate 3D)" data-key="B">
+          <span>🖌️</span><span class="kbd">B</span>
+        </button>
+        <button id="toolLine" class="tool-btn" data-tip-vi="Vẽ đường thẳng (có bóng mờ)" data-tip-en="Straight Line (Ghost Preview)" data-key="L">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="5" y1="19" x2="19" y2="5"/><circle cx="5" cy="19" r="2" fill="currentColor"/><circle cx="19" cy="5" r="2" fill="currentColor"/></svg>
+          <span class="kbd">L</span>
+        </button>
+        <button id="toolText" class="tool-btn" data-tip-vi="Gõ chữ / Số lên mặt" data-tip-en="Text / Number on Face" data-key="T">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+          <span class="kbd">T</span>
+        </button>
+        <button id="toolTemplates" class="tool-btn" data-tip-vi="Kho mẫu: Khối 3D & 11 Hình phẳng" data-tip-en="Templates: 3D Cube & 11 Valid Nets" data-key="N">
+          <span>📐</span><span class="kbd">N</span>
+        </button>
+      </div>
+      <div class="w-px h-6 bg-slate-300/80 shrink-0"></div>
+      <div id="colorSwatches" class="flex items-center gap-1"></div>
+      <label class="relative cursor-pointer flex items-center justify-center w-6 h-6 rounded-full hover:scale-110 transition-transform shrink-0" data-tip-vi="Chọn màu tuỳ thích" data-tip-en="Custom Color Picker">
+        <svg width="20" height="20" viewBox="0 0 24 24"><defs><linearGradient id="rb" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#ef4444"/><stop offset="25%" stop-color="#eab308"/><stop offset="50%" stop-color="#22c55e"/><stop offset="75%" stop-color="#3b82f6"/><stop offset="100%" stop-color="#a855f7"/></linearGradient></defs><circle cx="12" cy="12" r="10" fill="url(#rb)" stroke="#fff" stroke-width="2"/><circle cx="12" cy="12" r="3.5" fill="#fff"/></svg>
+        <input id="customColorInput" type="color" value="#ef4444" class="opacity-0 absolute inset-0 w-full h-full cursor-pointer" />
+      </label>
+    </div>
+
+    <!-- Right Island: Grid Theme, Zoom, Sound, Lang, Help -->
+    <div class="glass-pill pointer-events-auto rounded-2xl p-1 flex items-center gap-0.5">
+      <button id="btnGridTint" class="tool-btn" data-tip-vi="Đổi màu nền lưới" data-tip-en="Switch Grid Theme">
+        <span id="gridTintSwatch" class="w-5 h-5 rounded-md border-2 border-slate-500/50 shadow-inner" style="background:#e8f0f8"></span>
+      </button>
+      <button id="btnZoomOut" class="tool-btn" data-tip-vi="Thu nhỏ" data-tip-en="Zoom Out" data-key="-">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+      </button>
+      <button id="btnResetView" class="tool-btn" data-tip-vi="Đặt lại góc nhìn" data-tip-en="Reset View" data-key="0">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+      </button>
+      <button id="btnZoomIn" class="tool-btn" data-tip-vi="Phóng to" data-tip-en="Zoom In" data-key="+">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+      </button>
+      <div class="w-px h-5 bg-slate-300/80 mx-0.5"></div>
+      <button id="btnSound" class="tool-btn" data-tip-vi="Bật / Tắt âm thanh" data-tip-en="Toggle Sound" data-key="M">
+        <span id="iconSoundOn">🔊</span><span id="iconSoundOff" class="hidden">🔇</span>
+      </button>
+      <button id="btnLang" class="h-8 px-2 rounded-lg font-extrabold text-xs hover:bg-slate-200/80 text-slate-800 cursor-pointer" data-tip-vi="Đổi ngôn ngữ (VI / EN)" data-tip-en="Switch Language (VI / EN)">VI</button>
+      <button id="btnHelp" class="tool-btn" data-tip-vi="Hướng dẫn & Phím tắt" data-tip-en="Help & Shortcuts" data-key="H">
+        <span class="font-black text-base">?</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- ===================== FLOATING SECONDARY SUB-PILL (Tool Options) ===================== -->
+  <div id="subToolPill" class="hidden fixed top-[62px] left-1/2 -translate-x-1/2 glass-pill rounded-2xl px-3 py-1.5 flex items-center gap-3 z-30 animate-pop">
+    <!-- Brush / Line sub-controls -->
+    <div id="subStrokeControls" class="hidden items-center gap-2.5">
+      <div class="flex items-center gap-1.5">
+        <span class="text-xs font-bold text-slate-600">●</span>
+        <input id="brushSizeSlider" type="range" min="4" max="52" value="14" class="w-24 accent-blue-600 cursor-pointer" />
+        <span id="brushSizeVal" class="text-xs font-extrabold text-slate-700 w-5 text-right">14</span>
+      </div>
+      <div class="flex items-center gap-1">
+        <button class="stroke-preset px-2 py-0.5 rounded-lg bg-white/80 hover:bg-blue-100 text-[11px] font-bold text-slate-700 border border-slate-300/70 cursor-pointer" data-sz="8">S</button>
+        <button class="stroke-preset px-2 py-0.5 rounded-lg bg-white/80 hover:bg-blue-100 text-[11px] font-bold text-slate-700 border border-slate-300/70 cursor-pointer" data-sz="18">M</button>
+        <button class="stroke-preset px-2 py-0.5 rounded-lg bg-white/80 hover:bg-blue-100 text-[11px] font-bold text-slate-700 border border-slate-300/70 cursor-pointer" data-sz="34">L</button>
+      </div>
+      <span id="strokeHintText" class="text-[11px] font-semibold text-slate-500 hidden sm:inline"></span>
+    </div>
+
+    <!-- Text sub-controls -->
+    <div id="subTextControls" class="hidden items-center gap-2">
+      <button id="textAutoBtn" class="px-2.5 py-0.5 text-xs font-extrabold rounded-lg bg-blue-600 text-white cursor-pointer">Auto</button>
+      <input id="textSizeSlider" type="range" min="64" max="280" value="170" class="w-24 accent-blue-600 cursor-pointer" />
+      <span id="textSizeVal" class="text-xs font-extrabold text-slate-700 w-7 text-right">170</span>
+      <span id="textHintText" class="text-[11px] font-semibold text-slate-500 hidden sm:inline"></span>
+    </div>
+
+    <!-- Face Builder sub-controls -->
+    <div id="subGridControls" class="hidden items-center gap-2.5">
+      <span id="gridStatusDot" class="w-3 h-3 rounded-full bg-red-500 shrink-0"></span>
+      <span id="gridStatusText" class="text-xs font-extrabold text-slate-800"></span>
+      <button id="btnCommitGrid" class="hidden px-3 py-1 rounded-xl bg-green-600 hover:bg-green-700 text-white text-xs font-extrabold shadow cursor-pointer flex items-center gap-1">
+        <span>✓</span><span id="btnCommitGridLabel"></span>
+      </button>
+      <button id="btnClearGrid" class="p-1.5 rounded-lg hover:bg-slate-200/80 text-slate-600 cursor-pointer" data-tip-vi="Xoá ô nháp" data-tip-en="Clear Draft">🗑️</button>
+    </div>
+  </div>
+
+  <!-- ===================== FLOATING GAME HUD PILL ===================== -->
+  <div id="gameHUD" class="hidden fixed top-3 left-1/2 -translate-x-1/2 glass-pill rounded-2xl px-3 py-1.5 flex items-center gap-2.5 z-40">
+    <button id="btnBackSetup" class="w-8 h-8 rounded-xl bg-white/80 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer" data-tip-vi="Cài đặt trò chơi" data-tip-en="Game Setup">⚙️</button>
+    <div class="px-2.5 py-1 rounded-xl bg-amber-100/90 border border-amber-300/70 text-amber-900 font-black text-sm flex items-center gap-1">
+      <span>⭐</span><span id="hudScore">0</span>
+    </div>
+    <div id="hudTimerWrap" class="hidden px-2.5 py-1 rounded-xl bg-blue-100/90 border border-blue-300/70 text-blue-900 font-black text-sm flex items-center gap-1">
+      <span>⏱️</span><span id="hudTimer">60s</span>
+    </div>
+    <div id="hudMultiBadge" class="hidden px-2.5 py-1 rounded-xl bg-purple-100/90 border border-purple-300/70 text-purple-900 font-extrabold text-xs"></div>
+    <button id="btnNextRoundHUD" class="hidden px-3 py-1.5 rounded-xl bg-green-600 hover:bg-green-700 text-white font-extrabold text-xs shadow cursor-pointer animate-pop"></button>
+  </div>
+
+  <!-- ===================== FLOATING CONTEXTUAL OBJECT TOOLBAR ===================== -->
+  <div id="objectCtxBar" class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 glass-pill px-2.5 py-1.5 rounded-2xl flex items-center gap-1 z-30 animate-pop max-w-[96vw] overflow-x-auto">
+    <button id="ctxFold" class="ctx-btn bg-blue-600/15 text-blue-700 hover:bg-blue-600/25" data-tip-vi="Gấp 3D / Bung phẳng 2D" data-tip-en="Fold 3D / Unfold 2D" data-key="F">📦</button>
+    <button id="ctxSpin" class="ctx-btn" data-tip-vi="Tự xoay khối 3D" data-tip-en="Auto-Spin 3D" data-key="R">🔄</button>
+    <button id="ctxMove" class="ctx-btn" data-tip-vi="Di chuyển (tự khớp lưới)" data-tip-en="Move (Grid Snap)" data-key="W">✥</button>
+    <button id="ctxScaleDown" class="ctx-btn" data-tip-vi="Thu nhỏ kích thước" data-tip-en="Scale Down">−</button>
+    <span id="ctxScaleBadge" class="text-[11px] font-black text-slate-600 px-1">1×</span>
+    <button id="ctxScaleUp" class="ctx-btn" data-tip-vi="Phóng to kích thước" data-tip-en="Scale Up">+</button>
+    <button id="ctxLock" class="ctx-btn" data-tip-vi="Khoá / Mở khoá" data-tip-en="Lock / Unlock">
+      <span id="iconUnlocked">🔓</span><span id="iconLocked" class="hidden">🔒</span>
+    </button>
+    <button id="ctxPaint" class="ctx-btn" data-tip-vi="Vẽ ngay lên hình" data-tip-en="Quick Paint" data-key="B">🖌️</button>
+    <div class="w-px h-6 bg-slate-300/80 mx-0.5 shrink-0"></div>
+    <button class="ctx-btn face-snap" data-face="0" data-tip-vi="Xoay mặt 1 trực diện" data-tip-en="Face 1 Front">1</button>
+    <button class="ctx-btn face-snap" data-face="1" data-tip-vi="Xoay mặt 2 trực diện" data-tip-en="Face 2 Front">2</button>
+    <button class="ctx-btn face-snap" data-face="2" data-tip-vi="Xoay mặt 3 trực diện" data-tip-en="Face 3 Front">3</button>
+    <button class="ctx-btn face-snap" data-face="3" data-tip-vi="Xoay mặt 4 trực diện" data-tip-en="Face 4 Front">4</button>
+    <button class="ctx-btn face-snap" data-face="4" data-tip-vi="Xoay mặt 5 trực diện" data-tip-en="Face 5 Front">5</button>
+    <button class="ctx-btn face-snap" data-face="5" data-tip-vi="Xoay mặt 6 trực diện" data-tip-en="Face 6 Front">6</button>
+    <button id="ctxIso" class="ctx-btn text-indigo-700 bg-indigo-500/15 hover:bg-indigo-500/25" data-tip-vi="Góc nhìn 2.5D (3 mặt)" data-tip-en="2.5D Isometric View">2.5D</button>
+    <div class="w-px h-6 bg-slate-300/80 mx-0.5 shrink-0"></div>
+    <button id="ctxDuplicate" class="ctx-btn" data-tip-vi="Nhân đôi hình" data-tip-en="Duplicate" data-key="D">📑</button>
+    <button id="ctxDelete" class="ctx-btn danger" data-tip-vi="Xoá hình" data-tip-en="Delete" data-key="Del">🗑️</button>
+  </div>
+
+  <!-- ===================== FLOATING INLINE TEXT INPUT ===================== -->
+  <div id="floatingTextInputWrap" class="hidden fixed z-50 glass-pill rounded-xl border-2 border-blue-500 p-1.5 flex items-center gap-1.5">
+    <input id="floatingTextInput" type="text" maxlength="10" class="w-24 px-2 py-1 text-sm font-bold text-slate-800 outline-none bg-white/90 rounded-lg" placeholder="1, A..." />
+    <button id="floatingTextOk" class="w-7 h-7 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold flex items-center justify-center cursor-pointer">✓</button>
+    <button id="floatingTextCancel" class="w-7 h-7 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-600 font-bold flex items-center justify-center cursor-pointer">✕</button>
+  </div>
+
+  <!-- ===================== GAME SETUP FLOATING CARD ===================== -->
+  <div id="gameSetupOverlay" class="hidden fixed inset-0 bg-slate-900/20 backdrop-blur-[2px] z-40 flex items-center justify-center p-4">
+    <div class="glass-pill rounded-3xl p-6 max-w-md w-full animate-pop">
+      <div class="flex items-center gap-3 mb-5">
+        <div id="setupModeIcon" class="w-11 h-11 rounded-2xl bg-blue-600 text-white text-2xl flex items-center justify-center shadow-md">🧩</div>
+        <div>
+          <h2 id="setupTitle" class="text-lg font-black text-slate-800"></h2>
+          <p id="setupSub" class="text-xs font-medium text-slate-600"></p>
+        </div>
+      </div>
+      <div class="space-y-3.5">
+        <div>
+          <label id="lblDiff" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5"></label>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="optDiffEasy" class="py-2 px-3 rounded-xl font-bold text-sm border-2 border-blue-600 bg-blue-50 text-blue-700 cursor-pointer"></button>
+            <button id="optDiffMed" class="py-2 px-3 rounded-xl font-bold text-sm border-2 border-slate-200 bg-white/80 text-slate-600 cursor-pointer"></button>
+          </div>
+        </div>
+        <div id="optChoicesWrap" class="hidden">
+          <label id="lblChoices" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5"></label>
+          <div class="grid grid-cols-3 gap-2">
+            <button class="choice-cnt-btn py-1.5 rounded-xl font-bold text-sm border-2 border-blue-600 bg-blue-50 text-blue-700 cursor-pointer" data-cnt="6">6</button>
+            <button class="choice-cnt-btn py-1.5 rounded-xl font-bold text-sm border-2 border-slate-200 bg-white/80 text-slate-600 cursor-pointer" data-cnt="8">8</button>
+            <button class="choice-cnt-btn py-1.5 rounded-xl font-bold text-sm border-2 border-slate-200 bg-white/80 text-slate-600 cursor-pointer" data-cnt="10">10</button>
+          </div>
+        </div>
+        <div>
+          <label id="lblTimer" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5"></label>
+          <div class="grid grid-cols-4 gap-2">
+            <button class="timer-btn py-1.5 rounded-xl font-bold text-sm border-2 border-blue-600 bg-blue-50 text-blue-700 cursor-pointer" data-sec="0">∞</button>
+            <button class="timer-btn py-1.5 rounded-xl font-bold text-sm border-2 border-slate-200 bg-white/80 text-slate-600 cursor-pointer" data-sec="60">60s</button>
+            <button class="timer-btn py-1.5 rounded-xl font-bold text-sm border-2 border-slate-200 bg-white/80 text-slate-600 cursor-pointer" data-sec="90">90s</button>
+            <button class="timer-btn py-1.5 rounded-xl font-bold text-sm border-2 border-slate-200 bg-white/80 text-slate-600 cursor-pointer" data-sec="120">120s</button>
+          </div>
+        </div>
+        <div id="optRotateWrap">
+          <label id="lblRotate" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5"></label>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="optRotOn" class="py-2 px-3 rounded-xl font-bold text-sm border-2 border-blue-600 bg-blue-50 text-blue-700 cursor-pointer"></button>
+            <button id="optRotOff" class="py-2 px-3 rounded-xl font-bold text-sm border-2 border-slate-200 bg-white/80 text-slate-600 cursor-pointer"></button>
+          </div>
+        </div>
+      </div>
+      <button id="btnStartGame" class="mt-5 w-full py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-black text-base shadow-lg shadow-blue-600/30 cursor-pointer flex items-center justify-center gap-2">
+        <span>▶</span><span id="btnStartGameLabel"></span>
+      </button>
+    </div>
+  </div>
+
+  <!-- ===================== GAME SUMMARY MODAL ===================== -->
+  <div id="gameSummaryModal" class="hidden fixed inset-0 bg-slate-900/45 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl shadow-2xl p-7 max-w-sm w-full text-center animate-pop border border-slate-200">
+      <div class="text-5xl mb-2">🏆</div>
+      <h3 id="summaryTitle" class="text-2xl font-black text-slate-800 mb-3"></h3>
+      <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-sm font-bold mb-5">
+        <div class="flex justify-between text-slate-600"><span id="sumScoreLbl"></span><span id="sumScoreVal" class="font-black text-amber-600 text-lg">0</span></div>
+        <div class="flex justify-between text-slate-600"><span id="sumCorrectLbl"></span><span id="sumCorrectVal" class="font-black text-green-600">0</span></div>
+        <div class="flex justify-between text-slate-600"><span id="sumWrongLbl"></span><span id="sumWrongVal" class="font-black text-red-500">0</span></div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <button id="btnPlayAgain" class="py-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm cursor-pointer shadow"></button>
+        <button id="btnSummaryStudio" class="py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold text-sm cursor-pointer"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== QUICK TEMPLATES MODAL [N] ===================== -->
+  <div id="templatesModal" class="hidden fixed inset-0 bg-slate-900/45 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-white/95 backdrop-blur rounded-3xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[88vh] flex flex-col overflow-hidden animate-pop">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+        <h3 id="tplModalTitle" class="text-base font-black text-slate-800"></h3>
+        <button id="closeTemplatesBtn" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold flex items-center justify-center cursor-pointer">✕</button>
+      </div>
+      <div id="templatesGrid" class="p-4 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3"></div>
+    </div>
+  </div>
+
+  <!-- ===================== HELP MODAL [H] ===================== -->
+  <div id="helpModal" class="hidden fixed inset-0 bg-slate-900/45 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-white/95 backdrop-blur rounded-3xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[86vh] flex flex-col overflow-hidden animate-pop">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+        <h3 id="helpModalTitle" class="text-base font-black text-slate-800"></h3>
+        <button id="closeHelpBtn" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold flex items-center justify-center cursor-pointer">✕</button>
+      </div>
+      <div id="helpContent" class="p-5 overflow-y-auto text-sm text-slate-700 space-y-4"></div>
+    </div>
+  </div>
+
+  <!-- ===================== GLOBAL UNCLIPPED TOOLTIP PORTAL ===================== -->
+  <div id="global-tooltip"></div>
+  <canvas id="confettiCanvas"></canvas>
+
+  <script>
+  (() => {
+    'use strict';
+
+    // =========================================================================
+    // 1. I18N (VI / EN)
+    // =========================================================================
+    let lang = 'vi';
+    const I18N = {
+      vi: {
+        gridNeed6: (n) => `${n}/6 ô (cần 6 ô liền nhau)`,
+        gridInvalid: '6 ô này KHÔNG gấp thành khối 3D!',
+        gridValid: '6/6 ✓ Hợp lệ!',
+        commitNet: 'Tạo',
+        strokeHint: 'Phải: Xoá • Shift: Thẳng • Giữa: Xoay 3D',
+        textHint: 'Bấm lên bất kỳ mặt nào để gõ chữ/số',
+        tplTitle: 'Kho mẫu: Khối 3D & 11 Hình phẳng hợp lệ (Hoạt ảnh 5s)',
+        tplCube3D: 'Khối lập phương 3D (1–6)',
+        helpTitle: 'Hướng dẫn & Phím tắt',
+        setup1Title: 'Game 1: Hình phẳng nào đúng?',
+        setup1Sub: 'Khối 3D bên trái → Chọn hình phẳng khớp trên lưới bên phải',
+        setup2Title: 'Game 2: Khối 3D nào đúng?',
+        setup2Sub: 'Hình phẳng bên trái → Chọn khối 3D khớp trên lưới bên phải',
+        lblDiff: 'Độ khó',
+        easy: 'Dễ (4 đáp án)',
+        med: 'Trung bình (6–10)',
+        lblChoices: 'Số lượng đáp án',
+        lblTimer: 'Giới hạn thời gian',
+        lblRotate: 'Xoay khối 3D mẫu (5s thấy hết 6 mặt)',
+        rotOn: 'Bật xoay 5s',
+        rotOff: 'Tắt xoay (3 mặt)',
+        startGame: 'Bắt đầu chơi',
+        findTwo: (f) => `Tìm 2 đáp án (${f}/2)`,
+        nextRound: 'Câu tiếp theo →',
+        timeUp: 'Hết giờ!',
+        scoreLbl: 'Tổng điểm',
+        correctLbl: 'Số câu đúng',
+        wrongLbl: 'Số lần sai',
+        playAgain: 'Chơi lại',
+        backStudio: 'Về Studio',
+        promptTag: 'MẪU',
+        helpHTML: `
+          <div class="grid sm:grid-cols-2 gap-3">
+            <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-1.5">
+              <h4 class="font-extrabold text-blue-700 text-sm mb-1">🖱️ Thao tác chuột (Camera cố định)</h4>
+              <p>• <b>Chuột trái:</b> Chọn hình / Tạo ô lưới / Vẽ cọ / Đường thẳng / Chữ</p>
+              <p>• <b>Chuột phải (Cọ):</b> Xoá nét vẽ trên mặt về trắng tinh</p>
+              <p>• <b>Chuột giữa / Alt+Trái trên khối 3D:</b> Xoay khối tự do quanh <b>tâm của chính nó</b></p>
+              <p>• <b>Space+Kéo hoặc Phải+Kéo nền lưới:</b> Di chuyển mặt phẳng lưới</p>
+              <p>• <b>Shift + Kéo (Cọ):</b> Vẽ đoạn thẳng nhanh có bóng mờ</p>
+              <p>• <b>Di chuyển [W]:</b> Kéo hình ở 2D hay 3D đều tự động khớp lưới chính xác khi bung phẳng!</p>
+            </div>
+            <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs">
+              <h4 class="font-extrabold text-blue-700 text-sm mb-2">⌨️ Phím tắt nhanh</h4>
+              <div class="grid grid-cols-2 gap-1.5">
+                <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">1 2 3</kbd> Đổi chế độ</div>
+                <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">V</kbd> Chọn / Pan</div>
+                <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">G</kbd> Tạo mặt lưới</div>
+                <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">B</kbd> Cọ vẽ</div>
+                <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">L</kbd> Đường thẳng</div>
+                <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">T</kbd> Gõ chữ / số</div>
+                <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">N</kbd> Kho 11 mẫu</div>
+                <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">F</kbd> Gấp / Hạ 3D</div>
+                <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">R</kbd> Tự xoay 3D</div>
+                <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">W</kbd> Di chuyển</div>
+                <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">D</kbd> Nhân đôi</div>
+                <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">Del</kbd> Xoá hình</div>
+              </div>
+            </div>
+          </div>
+        `
+      },
+      en: {
+        gridNeed6: (n) => `${n}/6 squares (need 6 connected)`,
+        gridInvalid: 'Cannot fold into a 3D cube!',
+        gridValid: '6/6 ✓ Valid Net!',
+        commitNet: 'Create',
+        strokeHint: 'Right: Erase • Shift: Line • Mid: Rotate 3D',
+        textHint: 'Click any face to place text/numbers',
+        tplTitle: 'Templates: 3D Cube & All 11 Valid Nets (Live 5s Loop)',
+        tplCube3D: 'Ready 3D Cube (1–6)',
+        helpTitle: 'Help & Keyboard Shortcuts',
+        setup1Title: 'Game 1: Which 2D Net Matches?',
+        setup1Sub: '3D cube on left → Pick matching 2D net on grid right',
+        setup2Title: 'Game 2: Which 3D Cube Matches?',
+        setup2Sub: '2D net on left → Pick matching 3D cube on grid right',
+        lblDiff: 'Difficulty',
+        easy: 'Easy (4 choices)',
+        med: 'Medium (6–10)',
+        lblChoices: 'Number of Choices',
+        lblTimer: 'Time Limit',
+        lblRotate: '3D Sample Rotation (5s Full Reveal)',
+        rotOn: '5s Reveal ON',
+        rotOff: 'Static 3-Face',
+        startGame: 'Start Game',
+        findTwo: (f) => `Find 2 answers (${f}/2)`,
+        nextRound: 'Next Question →',
+        timeUp: 'Time Up!',
+        scoreLbl: 'Total Score',
+        correctLbl: 'Correct Answers',
+        wrongLbl: 'Wrong Attempts',
+        playAgain: 'Play Again',
+        backStudio: 'Studio',
+        promptTag: 'SAMPLE',
+        helpHTML: `
+          <div class="grid sm:grid-cols-2 gap-3">
+            <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-1.5">
+              <h4 class="font-extrabold text-blue-700 text-sm mb-1">🖱️ Mouse (Fixed Camera)</h4>
+              <p>• <b>Left Click:</b> Select / Grid Tile / Brush / Line / Text</p>
+              <p>• <b>Right Drag (Brush):</b> Erase back to pure white</p>
+              <p>• <b>Middle / Alt+Left on 3D Cube:</b> Rotate around <b>its own center</b></p>
+              <p>• <b>Space+Drag or Right+Drag Grid:</b> Pan XY drafting grid</p>
+              <p>• <b>Shift + Drag (Brush):</b> Straight line ghost preview</p>
+              <p>• <b>Move [W]:</b> Snaps cleanly to integer grid lines in both 2D & 3D!</p>
+            </div>
+            <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs">
+              <h4 class="font-extrabold text-blue-700 text-sm mb-2">⌨️ Shortcuts</h4>
+              <div class="grid grid-cols-2 gap-1.5">
+                <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">1 2 3</kbd> Modes</div>
+                <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">V</kbd> Select / Pan</div>
+                <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">G</kbd> Face Builder</div>
+                <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">B</kbd> Brush</div>
+                <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">L</kbd> Line</div>
+                <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">T</kbd> Text</div>
+                <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">N</kbd> 11 Templates</div>
+                <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">F</kbd> Fold / Unfold</div>
+                <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">R</kbd> Auto-Spin</div>
+                <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">W</kbd> Move</div>
+                <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">D</kbd> Duplicate</div>
+                <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">Del</kbd> Delete</div>
+              </div>
+            </div>
+          </div>
+        `
+      }
+    };
+
+    function applyLanguage() {
+      const t = I18N[lang];
+      document.getElementById('btnLang').textContent = lang.toUpperCase();
+      document.getElementById('tplModalTitle').textContent = t.tplTitle;
+      document.getElementById('helpModalTitle').textContent = t.helpTitle;
+      document.getElementById('helpContent').innerHTML = t.helpHTML;
+      document.getElementById('btnCommitGridLabel').textContent = t.commitNet;
+      document.getElementById('strokeHintText').textContent = t.strokeHint;
+      document.getElementById('textHintText').textContent = t.textHint;
+      document.getElementById('btnNextRoundHUD').textContent = t.nextRound;
+      updateGridBuilderHUD();
+      updateGameSetupLabels();
+    }
+
+    // =========================================================================
+    // 2. GLOBAL UNCLIPPED FLOATING TOOLTIP PORTAL
+    // =========================================================================
+    const tooltipEl = document.getElementById('global-tooltip');
+    let tipTarget = null;
+
+    function showTooltip(el) {
+      const txt = lang === 'vi' ? el.getAttribute('data-tip-vi') : el.getAttribute('data-tip-en');
+      if (!txt) return;
+      const k = el.getAttribute('data-key');
+      tooltipEl.innerHTML = k ? `<span>${txt}</span><span class="tip-kbd">${k}</span>` : `<span>${txt}</span>`;
+      tooltipEl.classList.add('show');
+
+      const rect = el.getBoundingClientRect();
+      const tipW = tooltipEl.offsetWidth;
+      const tipH = tooltipEl.offsetHeight;
+      const margin = 10;
+
+      const inTopHalf = (rect.top + rect.height / 2) < (window.innerHeight / 2);
+      let top = inTopHalf ? (rect.bottom + 8) : (rect.top - tipH - 8);
+      let left = rect.left + (rect.width - tipW) / 2;
+
+      left = Math.max(margin, Math.min(window.innerWidth - tipW - margin, left));
+      top = Math.max(margin, Math.min(window.innerHeight - tipH - margin, top));
+
+      tooltipEl.style.left = left + 'px';
+      tooltipEl.style.top = top + 'px';
+    }
+    function hideTooltip() {
+      tooltipEl.classList.remove('show');
+      tipTarget = null;
+    }
+
+    document.addEventListener('mouseover', e => {
+      const el = e.target.closest('[data-tip-vi]');
+      if (el && el !== tipTarget) { tipTarget = el; showTooltip(el); }
+    });
+    document.addEventListener('mouseout', e => {
+      if (!tipTarget) return;
+      const rel = e.relatedTarget ? e.relatedTarget.closest('[data-tip-vi]') : null;
+      if (rel !== tipTarget) hideTooltip();
+    });
+    document.addEventListener('pointerdown', hideTooltip);
+
+    // =========================================================================
+    // 3. WEB AUDIO PROCEDURAL SFX
+    // =========================================================================
+    let sfxMuted = false;
+    let audioCtx = null;
+    function getAudioCtx() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+      return audioCtx;
+    }
+    const SFX = {
+      tone(freq, dur, type = 'sine', vol = 0.10, slideTo = null) {
+        if (sfxMuted) return;
+        const ctx = getAudioCtx(); if (!ctx) return;
+        const osc = ctx.createOscillator(), gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, ctx.currentTime);
+        if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, ctx.currentTime + dur);
+        gain.gain.setValueAtTime(vol, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(); osc.stop(ctx.currentTime + dur);
+      },
+      pop() { this.tone(540, 0.06, 'sine', 0.09, 760); },
+      click() { this.tone(360, 0.045, 'triangle', 0.07, 290); },
+      snap() { this.tone(420, 0.05, 'sine', 0.08, 620); },
+      land() { this.tone(180, 0.09, 'sine', 0.12, 95); },
+      validNet() { if (!sfxMuted) [523.25, 659.25, 783.99].forEach((f, i) => setTimeout(() => this.tone(f, 0.16, 'triangle', 0.1), i * 65)); },
+      invalidNet() { this.tone(190, 0.15, 'sawtooth', 0.06, 140); },
+      whoosh(up = true) { this.tone(up ? 230 : 490, 0.28, 'sine', 0.08, up ? 540 : 210); },
+      correct() { if (!sfxMuted) [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => setTimeout(() => this.tone(f, 0.22, 'triangle', 0.13), i * 80)); },
+      wrong() { this.tone(200, 0.16, 'sawtooth', 0.09, 130); setTimeout(() => this.tone(150, 0.2, 'sawtooth', 0.08, 100), 90); },
+      tick() { this.tone(900, 0.035, 'square', 0.045); }
+    };
+
+    // =========================================================================
+    // 4. EXACT 2D↔3D CUBE NET MATH & GRID SNAPPING
+    // =========================================================================
+    const SCALE_STEPS = [0.5, 1.0, 1.5, 2.0];
+    function snapToGrid(val, scale = 1) {
+      if (Math.abs(scale - 0.5) < 0.01) return Math.round((val - 0.25) * 2) / 2 + 0.25;
+      const half = scale * 0.5;
+      return Math.round(val - half) + half;
+    }
+
+    // All 11 mathematically valid cube nets (face 0 is at [0,0] relative offset after normalization)
+    const ALL_11_NETS = [
+      { id: '141-a', name: '1-4-1 (T)',       cells: [[0,1],[1,1],[2,1],[3,1],[0,2],[0,0]] },
+      { id: '141-b', name: '1-4-1 (Cross)',   cells: [[1,1],[0,1],[2,1],[3,1],[1,2],[1,0]] },
+      { id: '141-c', name: '1-4-1 (Shift 1)', cells: [[1,1],[0,1],[2,1],[3,1],[0,2],[1,0]] },
+      { id: '141-d', name: '1-4-1 (Shift 2)', cells: [[1,1],[0,1],[2,1],[3,1],[0,2],[2,0]] },
+      { id: '141-e', name: '1-4-1 (Shift 3)', cells: [[1,1],[0,1],[2,1],[3,1],[0,2],[3,0]] },
+      { id: '141-f', name: '1-4-1 (Z)',       cells: [[1,1],[0,1],[2,1],[3,1],[1,2],[2,0]] },
+      { id: '231-a', name: '2-3-1 (A)',       cells: [[1,1],[0,2],[1,2],[2,1],[3,1],[1,0]] },
+      { id: '231-b', name: '2-3-1 (B)',       cells: [[1,1],[0,2],[1,2],[2,1],[3,1],[2,0]] },
+      { id: '231-c', name: '2-3-1 (C)',       cells: [[1,1],[0,2],[1,2],[2,1],[3,1],[3,0]] },
+      { id: '222',   name: '2-2-2 (Stairs)',  cells: [[1,1],[0,2],[1,2],[2,1],[2,0],[3,0]] },
+      { id: '33',    name: '3-3 (Double)',    cells: [[2,1],[0,1],[1,1],[2,0],[3,0],[4,0]] }
+    ];
+
+    const vNeg = v => [-v[0], -v[1], -v[2]];
+    const vKey = v => `${v[0]},${v[1]},${v[2]}`;
+    const vCross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+
+    function validateCubeNet(cells) {
+      if (!cells || cells.length !== 6) return { valid: false, reason: 'count' };
+      const map = new Map();
+      cells.forEach((c, i) => map.set(`${c[0]},${c[1]}`, i));
+      const visited = new Set([0]);
+      const queue = [0];
+      const basis = new Array(6);
+      basis[0] = { n: [0,0,1], r: [1,0,0], u: [0,1,0] };
+      const parent = new Array(6).fill(-1);
+      const dirFromParent = new Array(6).fill(null);
+      const children = Array.from({ length: 6 }, () => []);
+      const dirs = [{dx:1,dy:0},{dx:-1,dy:0},{dx:0,dy:1},{dx:0,dy:-1}];
+
+      while (queue.length > 0) {
+        const cur = queue.shift();
+        const [cx, cy] = cells[cur];
+        const b = basis[cur];
+        for (const d of dirs) {
+          const k = `${cx+d.dx},${cy+d.dy}`;
+          if (map.has(k)) {
+            const nxt = map.get(k);
+            if (!visited.has(nxt)) {
+              visited.add(nxt);
+              parent[nxt] = cur;
+              dirFromParent[nxt] = d;
+              children[cur].push(nxt);
+              let n, r, u;
+              if (d.dx === 1)       { n = b.r;       r = vNeg(b.n); u = b.u; }
+              else if (d.dx === -1) { n = vNeg(b.r); r = b.n;       u = b.u; }
+              else if (d.dy === 1)  { n = b.u;       r = b.r;       u = vNeg(b.n); }
+              else                  { n = vNeg(b.u); r = b.r;       u = b.n; }
+              basis[nxt] = { n, r, u };
+              queue.push(nxt);
+            }
+          }
+        }
+      }
+      if (visited.size !== 6) return { valid: false, reason: 'disconnected' };
+      const distinct = new Set(basis.map(b => vKey(b.n)));
+      if (distinct.size !== 6) return { valid: false, reason: 'overlap' };
+      return { valid: true, basis, parent, dirFromParent, children };
+    }
+
+    const SO3_MATRICES = (() => {
+      const axes = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+      const mats = [];
+      for (const x of axes) for (const y of axes) {
+        if (x[0]*y[0]+x[1]*y[1]+x[2]*y[2] !== 0) continue;
+        mats.push([x, y, vCross(x, y)]);
+      }
+      return mats;
+    })();
+    const applyMat3 = (M, v) => [
+      M[0][0]*v[0]+M[1][0]*v[1]+M[2][0]*v[2],
+      M[0][1]*v[0]+M[1][1]*v[1]+M[2][1]*v[2],
+      M[0][2]*v[0]+M[1][2]*v[1]+M[2][2]*v[2]
+    ];
+    function getOrientedRU(r, u, rot) {
+      let cr = r, cu = u;
+      for (let i = 0; i < ((rot % 4) + 4) % 4; i++) {
+        const nr = vNeg(cu), nu = cr;
+        cr = nr; cu = nu;
+      }
+      return { r: cr, u: cu };
+    }
+    function buildCubeSig(cells, specs) {
+      const sim = validateCubeNet(cells);
+      if (!sim.valid) return null;
+      const sig = new Map();
+      for (let i = 0; i < 6; i++) {
+        const b = sim.basis[i], sp = specs[i];
+        const o = getOrientedRU(b.r, b.u, sp.rot || 0);
+        sig.set(vKey(b.n), { pid: sp.pid, sym: sp.sym || 1, r: o.r, u: o.u });
+      }
+      return sig;
+    }
+    function cubesMatch(sigA, sigB) {
+      for (const M of SO3_MATRICES) {
+        let ok = true;
+        for (const [nk, fa] of sigA.entries()) {
+          const fb = sigB.get(vKey(applyMat3(M, nk.split(',').map(Number))));
+          if (!fb || fb.pid !== fa.pid) { ok = false; break; }
+          if (fa.sym < 4) {
+            const rr = applyMat3(M, fa.r), ru = applyMat3(M, fa.u);
+            const exact = vKey(rr) === vKey(fb.r) && vKey(ru) === vKey(fb.u);
+            const rot180 = vKey(rr) === vKey(vNeg(fb.r)) && vKey(ru) === vKey(vNeg(fb.u));
+            if (fa.sym === 1 && !exact) { ok = false; break; }
+            if (fa.sym === 2 && !(exact || rot180)) { ok = false; break; }
+          }
+        }
+        if (ok) return true;
+      }
+      return false;
+    }
+    function mapSigToNet(targetSig, cells) {
+      const sim = validateCubeNet(cells);
+      const M = SO3_MATRICES[Math.floor(Math.random() * SO3_MATRICES.length)];
+      return sim.basis.map(b => {
+        const tf = targetSig.get(vKey(applyMat3(M, b.n)));
+        let foundRot = 0;
+        for (let rot = 0; rot < 4; rot++) {
+          const o = getOrientedRU(b.r, b.u, rot);
+          if (vKey(applyMat3(M, o.r)) === vKey(tf.r) && vKey(applyMat3(M, o.u)) === vKey(tf.u)) {
+            foundRot = rot; break;
+          }
+        }
+        return { pid: tf.pid, sym: tf.sym, rot: foundRot };
+      });
+    }
+
+    // =========================================================================
+    // 5. EXACT POLYGON EXTERIOR EDGE RIBBON OUTLINE (ZERO CIRCULAR RINGS!)
+    // =========================================================================
+    /**
+     * Builds a crisp 3D quad ribbon tracing ONLY the exterior perimeter of a set of integer grid cells.
+     * cells: Array of {dx, dy}
+     */
+    function buildNetPerimeterMesh(cells, color, thickness = 0.075, zOffset = 0.022) {
+      const group = new THREE.Group();
+      const set = new Set(cells.map(c => `${c.dx},${c.dy}`));
+      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1, side: THREE.DoubleSide, depthTest: false });
+      const hGeo = new THREE.PlaneGeometry(1.0, thickness);
+      const vGeo = new THREE.PlaneGeometry(thickness, 1.0);
+      const capGeo = new THREE.PlaneGeometry(thickness, thickness);
+      const caps = new Set();
+
+      const addCap = (cx, cy) => {
+        const k = `${cx.toFixed(2)},${cy.toFixed(2)}`;
+        if (caps.has(k)) return;
+        caps.add(k);
+        const m = new THREE.Mesh(capGeo, mat);
+        m.position.set(cx, cy, zOffset);
+        group.add(m);
+      };
+
+      for (const { dx, dy } of cells) {
+        // Top (+Y)
+        if (!set.has(`${dx},${dy + 1}`)) {
+          const m = new THREE.Mesh(hGeo, mat);
+          m.position.set(dx, dy + 0.5, zOffset);
+          group.add(m);
+          addCap(dx - 0.5, dy + 0.5); addCap(dx + 0.5, dy + 0.5);
+        }
+        // Bottom (-Y)
+        if (!set.has(`${dx},${dy - 1}`)) {
+          const m = new THREE.Mesh(hGeo, mat);
+          m.position.set(dx, dy - 0.5, zOffset);
+          group.add(m);
+          addCap(dx - 0.5, dy - 0.5); addCap(dx + 0.5, dy - 0.5);
+        }
+        // Right (+X)
+        if (!set.has(`${dx + 1},${dy}`)) {
+          const m = new THREE.Mesh(vGeo, mat);
+          m.position.set(dx + 0.5, dy, zOffset);
+          group.add(m);
+          addCap(dx + 0.5, dy - 0.5); addCap(dx + 0.5, dy + 0.5);
+        }
+        // Left (-X)
+        if (!set.has(`${dx - 1},${dy}`)) {
+          const m = new THREE.Mesh(vGeo, mat);
+          m.position.set(dx - 0.5, dy, zOffset);
+          group.add(m);
+          addCap(dx - 0.5, dy - 0.5); addCap(dx - 0.5, dy + 0.5);
+        }
+      }
+      group.userData.mat = mat;
+      group.renderOrder = 10;
+      return group;
+    }
+
+    /**
+     * Builds a crisp 12-edge 3D wireframe cage hugging [-0.51, +0.51] for selected/hovered 3D cubes.
+     */
+    function buildCube3DCage(color = 0x2563eb, thickness = 0.032) {
+      const group = new THREE.Group();
+      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 });
+      const s = 1.024;
+      const gx = new THREE.BoxGeometry(s, thickness, thickness);
+      const gy = new THREE.BoxGeometry(thickness, s, thickness);
+      const gz = new THREE.BoxGeometry(thickness, thickness, s);
+      const h = 0.512;
+      for (const a of [-h, h]) for (const b of [-h, h]) {
+        const mx = new THREE.Mesh(gx, mat); mx.position.set(0, a, b); group.add(mx);
+        const my = new THREE.Mesh(gy, mat); my.position.set(a, 0, b); group.add(my);
+        const mz = new THREE.Mesh(gz, mat); mz.position.set(a, b, 0); group.add(mz);
+      }
+      group.userData.mat = mat;
+      return group;
+    }
+
+    // Soft square drop shadow texture for lifted 3D cubes
+    const squareShadowTex = (() => {
+      const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+      ctx.filter = 'blur(12px)';
+      ctx.fillRect(26, 26, 76, 76);
+      return new THREE.CanvasTexture(c);
+    })();
+
+    // =========================================================================
+    // 6. 512×512 CRISP WHITE FACE CANVASES & PATTERNS
+    // =========================================================================
+    const TEX_SIZE = 512;
+    const PATTERNS = [
+      { pid: 'tri_red', sym: 1, draw(c, s) { c.fillStyle='#ef4444'; c.beginPath(); c.moveTo(0,0); c.lineTo(s,0); c.lineTo(0,s); c.closePath(); c.fill(); }},
+      { pid: 'tri_blue', sym: 1, draw(c, s) { c.fillStyle='#3b82f6'; c.beginPath(); c.moveTo(0,0); c.lineTo(s,0); c.lineTo(0,s); c.closePath(); c.fill(); }},
+      { pid: 'arrow_green', sym: 1, draw(c, s) { c.fillStyle='#22c55e'; c.beginPath(); c.moveTo(s*.5,s*.14); c.lineTo(s*.84,s*.52); c.lineTo(s*.64,s*.52); c.lineTo(s*.64,s*.86); c.lineTo(s*.36,s*.86); c.lineTo(s*.36,s*.52); c.lineTo(s*.16,s*.52); c.closePath(); c.fill(); }},
+      { pid: 'dot_corner_orange', sym: 1, draw(c, s) { c.fillStyle='#f97316'; c.beginPath(); c.arc(s*.28,s*.28,s*.16,0,Math.PI*2); c.fill(); c.strokeStyle='#f97316'; c.lineWidth=s*.09; c.beginPath(); c.moveTo(s*.48,s); c.lineTo(s,s*.48); c.stroke(); }},
+      { pid: 'stripe_purple', sym: 2, draw(c, s) { c.fillStyle='#a855f7'; c.fillRect(0,s*.36,s,s*.28); }},
+      { pid: 'diag_green', sym: 2, draw(c, s) { c.strokeStyle='#22c55e'; c.lineWidth=s*.12; c.beginPath(); c.moveTo(0,0); c.lineTo(s,s); c.stroke(); }},
+      { pid: 'dot_pink', sym: 4, draw(c, s) { c.fillStyle='#ec4899'; c.beginPath(); c.arc(s*.5,s*.5,s*.23,0,Math.PI*2); c.fill(); }},
+      { pid: 'plus_teal', sym: 4, draw(c, s) { c.fillStyle='#14b8a6'; c.fillRect(s*.39,s*.14,s*.22,s*.72); c.fillRect(s*.14,s*.39,s*.72,s*.22); }},
+      { pid: 'star_yellow', sym: 1, draw(c, s) { c.fillStyle='#eab308'; c.beginPath(); for(let i=0;i<5;i++){const a=-Math.PI/2+i*Math.PI*2/5,b=a+Math.PI/5;c.lineTo(s*.5+Math.cos(a)*s*.35,s*.5+Math.sin(a)*s*.35);c.lineTo(s*.5+Math.cos(b)*s*.15,s*.5+Math.sin(b)*s*.15);}c.closePath();c.fill(); }},
+      { pid: 'bar_navy', sym: 1, draw(c, s) { c.fillStyle='#1e293b'; c.fillRect(0,0,s,s*.34); }},
+      { pid: 'v_orange', sym: 1, draw(c, s) { c.strokeStyle='#f97316'; c.lineWidth=s*.1; c.lineJoin='round'; c.beginPath(); c.moveTo(0,s*.15); c.lineTo(s*.5,s*.82); c.lineTo(s,s*.15); c.stroke(); }}
+    ];
+
+    function makeFaceCanvas({ label = null, spec = null } = {}) {
+      const c = document.createElement('canvas');
+      c.width = TEX_SIZE; c.height = TEX_SIZE;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, TEX_SIZE, TEX_SIZE);
+
+      if (spec) {
+        const pat = PATTERNS.find(p => p.pid === spec.pid);
+        if (pat) {
+          ctx.save();
+          ctx.translate(TEX_SIZE / 2, TEX_SIZE / 2);
+          ctx.rotate(((spec.rot || 0) * Math.PI) / 2);
+          ctx.translate(-TEX_SIZE / 2, -TEX_SIZE / 2);
+          pat.draw(ctx, TEX_SIZE);
+          ctx.restore();
+        }
+      } else if (label !== null) {
+        ctx.fillStyle = '#1e293b';
+        ctx.font = '900 248px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(label), TEX_SIZE / 2, TEX_SIZE / 2 + 12);
+      }
+
+      // Crisp subtle border
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 10;
+      ctx.strokeRect(5, 5, TEX_SIZE - 10, TEX_SIZE - 10);
+      return c;
+    }
+
+    // =========================================================================
+    // 7. CUBE NET OBJECT (EXACT HIERARCHY & GRID-ALIGNED UNFOLDING)
+    // =========================================================================
+    const LIFT_Z_DEFAULT = 2.6;
+    const ISO_QUAT = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.56, -0.68, 0.12, 'XYZ'));
+    const ID_QUAT = new THREE.Quaternion();
+
+    const REVEAL_QUATS = [
+      new THREE.Euler(0.55, -0.72, 0, 'YXZ'),
+      new THREE.Euler(0.55,  0.72, 0, 'YXZ'),
+      new THREE.Euler(0.55,  2.42, 0, 'YXZ'),
+      new THREE.Euler(-0.55, 2.42, 0, 'YXZ'),
+      new THREE.Euler(-0.55,-0.72, 0, 'YXZ'),
+      new THREE.Euler(0.55, -0.72, 0, 'YXZ')
+    ].map(e => new THREE.Quaternion().setFromEuler(e));
+
+    function getRevealQuat(tSec) {
+      const u = (tSec % 5.0) / 5.0;
+      const segs = REVEAL_QUATS.length - 1;
+      const s = u * segs;
+      const i = Math.floor(s);
+      const f = s - i;
+      const sm = f < 0.5 ? 2*f*f : 1 - Math.pow(-2*f + 2, 2)/2;
+      return new THREE.Quaternion().copy(REVEAL_QUATS[i]).slerp(REVEAL_QUATS[i+1], sm);
+    }
+
+    class CubeNetObject {
+      constructor(cells, opts = {}) {
+        this.id = 'c_' + Math.random().toString(36).slice(2, 9);
+        // Normalize cells so face 0 is at (0, 0)
+        const r0x = cells[0][0], r0y = cells[0][1];
+        this.relCells = cells.map(c => ({ dx: c[0] - r0x, dy: c[1] - r0y }));
+        this.cells = this.relCells.map(c => [c.dx, c.dy]);
+        this.sim = validateCubeNet(this.cells);
+
+        this.scaleIdx = opts.scaleIdx !== undefined ? opts.scaleIdx : 1; // default 1.0
+        this.scaleVal = opts.scale !== undefined ? opts.scale : SCALE_STEPS[this.scaleIdx];
+        this.liftZMax = opts.liftZ || LIFT_Z_DEFAULT;
+        this.autoSpin = !!opts.autoSpin;
+        this.reveal5s = !!opts.reveal5s;
+        this.locked = false;
+
+        this.worldX = snapToGrid(opts.x !== undefined ? opts.x : 0.5, this.scaleVal);
+        this.worldY = snapToGrid(opts.y !== undefined ? opts.y : 0.5, this.scaleVal);
+        this.targetWorldX = this.worldX;
+        this.targetWorldY = this.worldY;
+
+        this.animT = opts.startFolded ? 1 : 0;
+        this.targetAnimT = this.animT;
+        this.unfoldStartQuat = null;
+        this.targetQuat = null;
+        this.isSelected = false;
+        this.isHovered = false;
+        this.overrideColor = null;
+
+        // Ground shadow group (lives at z = 0, tracks worldX, worldY)
+        this.groundGroup = new THREE.Group();
+        this.groundGroup.position.set(this.worldX, this.worldY, 0);
+
+        const sGeo = new THREE.PlaneGeometry(1.75, 1.75);
+        this.shadowMat = new THREE.MeshBasicMaterial({ map: squareShadowTex, transparent: true, opacity: 0, depthWrite: false });
+        this.shadowMesh = new THREE.Mesh(sGeo, this.shadowMat);
+        this.shadowMesh.position.z = 0.005;
+        this.groundGroup.add(this.shadowMesh);
+
+        // Exact hierarchy: worldGroup -> rotGroup -> centerShiftGroup -> rootFace (0,0,0)
+        this.worldGroup = new THREE.Group();
+        this.worldGroup.position.set(this.worldX, this.worldY, 0);
+        this.worldGroup.scale.setScalar(this.scaleVal);
+
+        this.rotGroup = new THREE.Group();
+        this.worldGroup.add(this.rotGroup);
+
+        this.centerShiftGroup = new THREE.Group();
+        this.rotGroup.add(this.centerShiftGroup);
+
+        // 2D exact polygon exterior perimeter mesh (attached to centerShiftGroup, fades out when folding)
+        this.perimeterMesh = buildNetPerimeterMesh(this.relCells, 0x2563eb, 0.075, 0.022);
+        this.perimeterMesh.visible = false;
+        this.centerShiftGroup.add(this.perimeterMesh);
+
+        // 3D exact 12-edge wireframe cage (attached to rotGroup, visible only when folded & selected/hovered)
+        this.cage3DMesh = buildCube3DCage(0x2563eb, 0.032);
+        this.cage3DMesh.visible = false;
+        this.rotGroup.add(this.cage3DMesh);
+
+        this.faceCanvases = [];
+        this.faceTextures = [];
+        this.faceMeshes = [];
+        this.hinges = [];
+
+        const backMat = new THREE.MeshStandardMaterial({ color: 0xeef2f6, roughness: 0.75 });
+        const edgeMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.65 });
+        const tileGeo = new THREE.BoxGeometry(0.996, 0.996, 0.022);
+
+        for (let i = 0; i < 6; i++) {
+          let fc;
+          if (opts.canvases && opts.canvases[i]) {
+            fc = document.createElement('canvas'); fc.width = TEX_SIZE; fc.height = TEX_SIZE;
+            fc.getContext('2d').drawImage(opts.canvases[i], 0, 0);
+          } else if (opts.specs && opts.specs[i]) {
+            fc = makeFaceCanvas({ spec: opts.specs[i] });
+          } else {
+            fc = makeFaceCanvas({ label: opts.numbered ? (i + 1) : null });
+          }
+          const tex = new THREE.CanvasTexture(fc);
+          tex.anisotropy = 4;
+          const frontMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.45, metalness: 0.01 });
+          const mesh = new THREE.Mesh(tileGeo, [edgeMat, edgeMat, edgeMat, edgeMat, frontMat, backMat]);
+          mesh.userData.cubeObj = this;
+          mesh.userData.faceIndex = i;
+
+          this.faceCanvases.push(fc);
+          this.faceTextures.push(tex);
+          this.faceMeshes.push(mesh);
+        }
+
+        // Build spanning-tree hinge hierarchy rooted at face 0 = (0, 0, 0)
+        const nodeMap = new Array(6);
+        const rootNode = new THREE.Group();
+        rootNode.position.set(0, 0, 0);
+        rootNode.add(this.faceMeshes[0]);
+        this.centerShiftGroup.add(rootNode);
+        nodeMap[0] = rootNode;
+
+        const buildTree = (u) => {
+          for (const v of this.sim.children[u]) {
+            const d = this.sim.dirFromParent[v];
+            const hinge = new THREE.Group();
+            hinge.position.set(d.dx * 0.5, d.dy * 0.5, 0);
+            nodeMap[u].add(hinge);
+
+            const child = new THREE.Group();
+            child.position.set(d.dx * 0.5, d.dy * 0.5, 0);
+            child.add(this.faceMeshes[v]);
+            hinge.add(child);
+            nodeMap[v] = child;
+
+            let axis = 'y', sign = 1;
+            if (d.dx === 1)       { axis = 'y'; sign =  1; }
+            else if (d.dx === -1) { axis = 'y'; sign = -1; }
+            else if (d.dy === 1)  { axis = 'x'; sign = -1; }
+            else                  { axis = 'x'; sign =  1; }
+            this.hinges.push({ hinge, axis, sign });
+            buildTree(v);
+          }
+        };
+        buildTree(0);
+
+        this.applyAnim(this.animT, true);
+        if (opts.startFolded) this.rotGroup.quaternion.copy(ISO_QUAT);
+      }
+
+      addTo(parent) { parent.add(this.groundGroup); parent.add(this.worldGroup); }
+      removeFrom(parent) { parent.remove(this.groundGroup); parent.remove(this.worldGroup); }
+
+      setFoldTarget(target) {
+        this.targetAnimT = target;
+        this.targetQuat = null;
+        if (target === 0) {
+          // CRITICAL: Always snap targetWorldX/Y to exact grid on unfold!
+          this.autoSpin = false;
+          this.reveal5s = false;
+          this.targetWorldX = snapToGrid(this.worldX, this.scaleVal);
+          this.targetWorldY = snapToGrid(this.worldY, this.scaleVal);
+          this.unfoldStartQuat = this.rotGroup.quaternion.clone();
+        }
+      }
+
+      applyAnim(t, skipQuat = false) {
+        this.animT = Math.max(0, Math.min(1, t));
+        // Phase 1 (0..0.32): Lift along +Z
+        const liftP = Math.min(1, this.animT / 0.32);
+        const liftEase = 1 - Math.pow(1 - liftP, 3);
+        // Phase 2 (0.32..1): Fold 0° -> 90°
+        const foldP = Math.max(0, (this.animT - 0.32) / 0.68);
+        const foldEase = foldP < 0.5 ? 2*foldP*foldP : 1 - Math.pow(-2*foldP + 2, 2)/2;
+
+        const liftZ = THREE.MathUtils.lerp(0.012, this.liftZMax, liftEase);
+        this.worldGroup.position.set(this.worldX, this.worldY, liftZ);
+        this.worldGroup.scale.setScalar(this.scaleVal);
+        this.groundGroup.position.set(this.worldX, this.worldY, 0);
+
+        // Exact +0.5 * foldEase Z-shift so 3D cube center is EXACTLY (0,0,0) of rotGroup!
+        this.centerShiftGroup.position.set(0, 0, 0.5 * foldEase);
+
+        const angle = foldEase * (Math.PI / 2);
+        for (const h of this.hinges) h.hinge.rotation[h.axis] = h.sign * angle;
+
+        // Soft square drop shadow on grid
+        this.shadowMat.opacity = liftEase * 0.78;
+        const sScale = THREE.MathUtils.lerp(0.92, 1.38, liftEase) * this.scaleVal;
+        this.shadowMesh.scale.set(sScale, sScale, 1);
+
+        if (!skipQuat && !this.targetQuat && !this.autoSpin && !this.reveal5s) {
+          if (this.targetAnimT === 0 && this.unfoldStartQuat) {
+            this.rotGroup.quaternion.copy(ID_QUAT).slerp(this.unfoldStartQuat, foldEase);
+          } else if (this.targetAnimT === 1 && this.animT < 1) {
+            this.rotGroup.quaternion.copy(ID_QUAT).slerp(ISO_QUAT, foldEase);
+          }
+          if (this.animT === 0) {
+            this.rotGroup.quaternion.copy(ID_QUAT);
+            this.unfoldStartQuat = null;
+          }
+        }
+        this.updateHighlights(foldEase);
+      }
+
+      updateHighlights(foldEase = null) {
+        if (foldEase === null) {
+          const foldP = Math.max(0, (this.animT - 0.32) / 0.68);
+          foldEase = foldP < 0.5 ? 2*foldP*foldP : 1 - Math.pow(-2*foldP + 2, 2)/2;
+        }
+        const activeColor = this.overrideColor !== null ? this.overrideColor : (this.isSelected ? 0x2563eb : (this.isHovered ? 0x38bdf8 : null));
+        if (activeColor === null) {
+          this.perimeterMesh.visible = false;
+          this.cage3DMesh.visible = false;
+          return;
+        }
+        if (foldEase <= 0.15) {
+          this.perimeterMesh.visible = true;
+          this.perimeterMesh.userData.mat.color.setHex(activeColor);
+          this.perimeterMesh.userData.mat.opacity = 1 - (foldEase / 0.15);
+          this.cage3DMesh.visible = false;
+        } else if (foldEase > 0.25) {
+          this.perimeterMesh.visible = false;
+          this.cage3DMesh.visible = true;
+          this.cage3DMesh.userData.mat.color.setHex(activeColor);
+          this.cage3DMesh.userData.mat.opacity = Math.min(1, (foldEase - 0.25) / 0.25);
+        } else {
+          this.perimeterMesh.visible = false;
+          this.cage3DMesh.visible = false;
+        }
+      }
+
+      update(dt, timeSec) {
+        const prevT = this.animT;
+        if (Math.abs(this.animT - this.targetAnimT) > 0.001) {
+          const speed = 1.15;
+          // Smoothly lerp worldX/worldY toward snapped grid position during unfold
+          if (this.targetAnimT === 0) {
+            this.worldX = THREE.MathUtils.lerp(this.worldX, this.targetWorldX, Math.min(1, dt * 10));
+            this.worldY = THREE.MathUtils.lerp(this.worldY, this.targetWorldY, Math.min(1, dt * 10));
+          }
+          if (this.animT < this.targetAnimT) this.applyAnim(Math.min(this.targetAnimT, this.animT + dt * speed));
+          else this.applyAnim(Math.max(this.targetAnimT, this.animT - dt * speed));
+
+          if (prevT > 0 && this.animT === 0) {
+            // Lock exact snapped coordinates & Identity quaternion!
+            this.worldX = this.targetWorldX;
+            this.worldY = this.targetWorldY;
+            this.rotGroup.quaternion.copy(ID_QUAT);
+            this.applyAnim(0, true);
+            SFX.land();
+          }
+        }
+        if (this.targetQuat) {
+          this.rotGroup.quaternion.slerp(this.targetQuat, Math.min(1, dt * 8));
+          if (this.rotGroup.quaternion.angleTo(this.targetQuat) < 0.01) {
+            this.rotGroup.quaternion.copy(this.targetQuat);
+            this.targetQuat = null;
+          }
+        } else if (this.reveal5s && this.animT > 0.95) {
+          this.rotGroup.quaternion.copy(getRevealQuat(timeSec));
+        } else if (this.autoSpin && this.animT > 0.95) {
+          this.rotGroup.rotation.y += dt * 0.72;
+          this.rotGroup.rotation.x += dt * 0.25;
+        }
+      }
+
+      snapToFace(faceIdx) {
+        if (this.targetAnimT < 0.5) { this.setFoldTarget(1); SFX.whoosh(true); }
+        this.autoSpin = false;
+        const b = this.sim.basis[faceIdx];
+        const normal = new THREE.Vector3(b.n[0], b.n[1], b.n[2]).normalize();
+        this.targetQuat = new THREE.Quaternion().setFromUnitVectors(normal, new THREE.Vector3(0, 0, 1));
+      }
+
+      snapToIso() {
+        if (this.targetAnimT < 0.5) { this.setFoldTarget(1); SFX.whoosh(true); }
+        this.autoSpin = false;
+        this.targetQuat = ISO_QUAT.clone();
+      }
+
+      dispose() {
+        this.faceTextures.forEach(t => t.dispose());
+      }
+    }
+
+    // =========================================================================
+    // 8. FULL-VIEWPORT FIXED-CAMERA THREE.JS SCENE & INTEGER DRAFTING GRID
+    // =========================================================================
+    const GRID_THEMES = [
+      { bg: '#e8f0f8', minor: 0xc2d4e6, major: 0x9ab5d1 }, // Pale Blue-Gray
+      { bg: '#eaedf2', minor: 0xc8ced8, major: 0xa2acb9 }, // Soft Cool Gray
+      { bg: '#f0eee9', minor: 0xd4d0c7, major: 0xb2aca0 }  // Warm Paper Gray
+    ];
+    let tintIdx = 0;
+
+    const wrap = document.getElementById('webglWrap');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(GRID_THEMES[0].bg);
+
+    const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 200);
+    camera.up.set(0, 1, 0);
+    let camState = { x: 0.5, y: 0.5, z: 16 };
+    function applyCamera() {
+      camState.z = Math.max(5.5, Math.min(48, camState.z));
+      camera.position.set(camState.x, camState.y, camState.z);
+      camera.lookAt(camState.x, camState.y, 0);
+    }
+    applyCamera();
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    wrap.appendChild(renderer.domElement);
+
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 0.90));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 0.62);
+    keyLight.position.set(8, 12, 22);
+    scene.add(keyLight);
+    const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.24);
+    rimLight.position.set(-10, -8, 10);
+    scene.add(rimLight);
+
+    // Exact integer XY drafting grid at z = 0
+    let gridMinor = null, gridMajor = null;
+    function rebuildGrid() {
+      if (gridMinor) scene.remove(gridMinor);
+      if (gridMajor) scene.remove(gridMajor);
+      const t = GRID_THEMES[tintIdx];
+      scene.background = new THREE.Color(t.bg);
+      document.body.style.background = t.bg;
+      document.getElementById('gridTintSwatch').style.background = t.bg;
+
+      gridMinor = new THREE.GridHelper(64, 64, t.minor, t.minor);
+      gridMinor.rotation.x = Math.PI / 2;
+      gridMinor.position.z = -0.002;
+      scene.add(gridMinor);
+
+      gridMajor = new THREE.GridHelper(64, 16, t.major, t.major);
+      gridMajor.rotation.x = Math.PI / 2;
+      gridMajor.position.z = -0.001;
+      scene.add(gridMajor);
+    }
+    rebuildGrid();
+
+    document.getElementById('btnGridTint').addEventListener('click', () => {
+      tintIdx = (tintIdx + 1) % GRID_THEMES.length;
+      rebuildGrid();
+      SFX.click();
+    });
+
+    const studioGroup = new THREE.Group();
+    const gameGroup = new THREE.Group();
+    gameGroup.visible = false;
+    scene.add(studioGroup);
+    scene.add(gameGroup);
+
+    // Subtle snapped footprint preview on grid when dragging with Move [W]
+    let moveFootprintMesh = null;
+    function updateMoveFootprint(obj) {
+      if (moveFootprintMesh) { studioGroup.remove(moveFootprintMesh); moveFootprintMesh = null; }
+      if (!obj) return;
+      const sx = snapToGrid(obj.worldX, obj.scaleVal);
+      const sy = snapToGrid(obj.worldY, obj.scaleVal);
+      moveFootprintMesh = buildNetPerimeterMesh(obj.relCells, 0x0ea5e9, 0.06, 0.008);
+      moveFootprintMesh.userData.mat.opacity = 0.65;
+      moveFootprintMesh.position.set(sx, sy, 0);
+      moveFootprintMesh.scale.setScalar(obj.scaleVal);
+      studioGroup.add(moveFootprintMesh);
+    }
+
+    // =========================================================================
+    // 9. STUDIO STATE, FACE BUILDER (WITH POLYGON PERIMETER), PAINT, LINE, TEXT
+    // =========================================================================
+    let appMode = 'studio';
+    let activeTool = 'select';
+    let studioObjects = [];
+    let selectedObj = null;
+    let hoveredObj = null;
+    let moveObjMode = false;
+
+    const COLORS = ['#1e293b','#ffffff','#ef4444','#ec4899','#f97316','#eab308','#22c55e','#84cc16','#14b8a6','#3b82f6','#6366f1','#a855f7'];
+    let paintColor = '#ef4444';
+    let brushSize = 14;
+    let textAutoSize = true;
+    let textCustomSize = 170;
+
+    const swEl = document.getElementById('colorSwatches');
+    COLORS.forEach(hex => {
+      const b = document.createElement('button');
+      b.className = 'swatch' + (hex === paintColor ? ' active' : '');
+      b.style.backgroundColor = hex;
+      b.addEventListener('click', () => {
+        paintColor = hex;
+        document.querySelectorAll('.swatch').forEach(s => s.classList.remove('active'));
+        b.classList.add('active');
+        document.getElementById('customColorInput').value = hex;
+        SFX.click();
+      });
+      swEl.appendChild(b);
+    });
+    document.getElementById('customColorInput').addEventListener('input', e => {
+      paintColor = e.target.value;
+      document.querySelectorAll('.swatch').forEach(s => s.classList.remove('active'));
+    });
+
+    function spawnStudioObject(cells, opts = {}) {
+      const obj = new CubeNetObject(cells, opts);
+      if (opts.x === undefined) {
+        const spots = [[0.5,0.5],[5.5,0.5],[-4.5,0.5],[0.5,4.5],[0.5,-3.5]];
+        const sp = spots[studioObjects.length % spots.length];
+        obj.worldX = snapToGrid(sp[0], obj.scaleVal);
+        obj.worldY = snapToGrid(sp[1], obj.scaleVal);
+        obj.targetWorldX = obj.worldX; obj.targetWorldY = obj.worldY;
+        obj.applyAnim(obj.animT, true);
+      }
+      obj.addTo(studioGroup);
+      studioObjects.push(obj);
+      selectStudioObject(obj);
+      return obj;
+    }
+
+    function selectStudioObject(obj) {
+      if (selectedObj) { selectedObj.isSelected = false; selectedObj.updateHighlights(); }
+      selectedObj = obj;
+      const bar = document.getElementById('objectCtxBar');
+      if (selectedObj && appMode === 'studio') {
+        selectedObj.isSelected = true;
+        selectedObj.updateHighlights();
+        bar.classList.remove('hidden');
+        document.getElementById('ctxSpin').classList.toggle('active', selectedObj.autoSpin);
+        document.getElementById('ctxMove').classList.toggle('active', moveObjMode);
+        document.getElementById('ctxScaleBadge').textContent = selectedObj.scaleVal + '×';
+        document.getElementById('iconLocked').classList.toggle('hidden', !selectedObj.locked);
+        document.getElementById('iconUnlocked').classList.toggle('hidden', selectedObj.locked);
+      } else {
+        bar.classList.add('hidden');
+      }
+    }
+
+    // Default crisp white cross net (1-6) perfectly aligned to integer grid!
+    spawnStudioObject(ALL_11_NETS[1].cells, { numbered: true, x: 0.5, y: 0.5, startFolded: false });
+
+    // Face Builder Draft Grid [G] with exact exterior polygon perimeter
+    const draftCells = new Map();
+    const draftGroup = new THREE.Group();
+    studioGroup.add(draftGroup);
+    let draftPerimeter = null;
+    let draftValid = false;
+    const draftTileGeo = new THREE.BoxGeometry(0.98, 0.98, 0.024);
+
+    function toggleDraftCell(gx, gy) {
+      const k = `${gx},${gy}`;
+      if (draftCells.has(k)) {
+        const it = draftCells.get(k);
+        draftGroup.remove(it.mesh);
+        draftCells.delete(k); SFX.click();
+      } else {
+        const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45 });
+        const mesh = new THREE.Mesh(draftTileGeo, mat);
+        mesh.position.set(gx + 0.5, gy + 0.5, 0.014);
+        draftGroup.add(mesh);
+        draftCells.set(k, { x: gx, y: gy, mesh }); SFX.pop();
+      }
+      evaluateDraft();
+    }
+
+    function evaluateDraft() {
+      if (draftPerimeter) { draftGroup.remove(draftPerimeter); draftPerimeter = null; }
+      const coords = Array.from(draftCells.values()).map(d => [d.x, d.y]);
+      const sim = validateCubeNet(coords);
+      let cHex = 0xef4444; draftValid = false;
+      if (coords.length === 6) {
+        if (sim.valid) { cHex = 0x16a34a; draftValid = true; SFX.validNet(); }
+        else if (sim.reason === 'overlap') { cHex = 0xeab308; SFX.invalidNet(); }
+        else { cHex = 0xef4444; SFX.invalidNet(); }
+      }
+      draftCells.forEach(it => {
+        it.mesh.material.color.setHex(cHex === 0x16a34a ? 0xffffff : (cHex === 0xeab308 ? 0xfef9c3 : 0xfee2e2));
+      });
+      if (coords.length > 0) {
+        const rel = coords.map(([x, y]) => ({ dx: x, dy: y }));
+        draftPerimeter = buildNetPerimeterMesh(rel, cHex, 0.08, 0.032);
+        draftPerimeter.position.set(0.5, 0.5, 0);
+        draftGroup.add(draftPerimeter);
+      }
+      updateGridBuilderHUD();
+    }
+
+    function updateGridBuilderHUD() {
+      const n = draftCells.size;
+      const dot = document.getElementById('gridStatusDot');
+      const txt = document.getElementById('gridStatusText');
+      const btn = document.getElementById('btnCommitGrid');
+      if (n !== 6) {
+        dot.className = 'w-3 h-3 rounded-full bg-red-500 shrink-0';
+        txt.textContent = I18N[lang].gridNeed6(n);
+        btn.classList.add('hidden');
+      } else if (draftValid) {
+        dot.className = 'w-3 h-3 rounded-full bg-green-600 shrink-0';
+        txt.textContent = I18N[lang].gridValid;
+        btn.classList.remove('hidden');
+      } else {
+        dot.className = 'w-3 h-3 rounded-full bg-amber-400 shrink-0';
+        txt.textContent = I18N[lang].gridInvalid;
+        btn.classList.add('hidden');
+      }
+    }
+
+    function clearDraft() {
+      draftCells.forEach(it => draftGroup.remove(it.mesh));
+      draftCells.clear();
+      if (draftPerimeter) { draftGroup.remove(draftPerimeter); draftPerimeter = null; }
+      draftValid = false; updateGridBuilderHUD();
+    }
+
+    function commitDraft() {
+      if (!draftValid) return;
+      const coords = Array.from(draftCells.values()).map(d => [d.x, d.y]);
+      const r0x = coords[0][0], r0y = coords[0][1];
+      clearDraft();
+      spawnStudioObject(coords, { x: r0x + 0.5, y: r0y + 0.5, startFolded: false });
+      setActiveTool('select'); SFX.validNet();
+    }
+    document.getElementById('btnCommitGrid').addEventListener('click', commitDraft);
+    document.getElementById('btnClearGrid').addEventListener('click', () => { clearDraft(); SFX.click(); });
+
+    // =========================================================================
+    // 10. POINTER EVENTS (PAN, SELF-CENTER ROTATE, GRID-SNAP MOVE, PAINT, GAME)
+    // =========================================================================
+    const raycaster = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+    const gridPlaneXY = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+    let isPanning = false, isRotatingCube = false, isMovingObj = false;
+    let isPainting = false, isErasing = false, isDrawingLine = false;
+    let lastPtr = { x: 0, y: 0 };
+    let paintObj = null, paintFace = -1, lastUV = null, lineStartUV = null, preLineSnap = null;
+    let pendingText = null, spaceHeld = false;
+
+    function updateNDC(e) {
+      const r = renderer.domElement.getBoundingClientRect();
+      ndc.x = ((e.clientX - r.left) / r.width) * 2 - 1;
+      ndc.y = -((e.clientY - r.top) / r.height) * 2 + 1;
+    }
+    function raycastMeshes(list) {
+      raycaster.setFromCamera(ndc, camera);
+      const meshes = []; list.forEach(o => meshes.push(...o.faceMeshes));
+      const hits = raycaster.intersectObjects(meshes, false);
+      return hits.length ? hits[0] : null;
+    }
+    const uvToPx = uv => ({ x: uv.x * TEX_SIZE, y: (1 - uv.y) * TEX_SIZE });
+
+    function strokeSeg(obj, fi, uvA, uvB, erase) {
+      const ctx = obj.faceCanvases[fi].getContext('2d');
+      const a = uvToPx(uvA), b = uvToPx(uvB);
+      ctx.save();
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.strokeStyle = erase ? '#ffffff' : paintColor;
+      ctx.lineWidth = erase ? brushSize * 2.1 : brushSize;
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      if (erase) { ctx.strokeStyle = '#334155'; ctx.lineWidth = 10; ctx.strokeRect(5, 5, TEX_SIZE - 10, TEX_SIZE - 10); }
+      ctx.restore();
+      obj.faceTextures[fi].needsUpdate = true;
+    }
+    function previewGhostLine(obj, fi, uvA, uvB) {
+      const ctx = obj.faceCanvases[fi].getContext('2d');
+      ctx.putImageData(preLineSnap, 0, 0);
+      const a = uvToPx(uvA), b = uvToPx(uvB);
+      ctx.save();
+      ctx.lineCap = 'round'; ctx.strokeStyle = paintColor; ctx.globalAlpha = 0.52;
+      ctx.setLineDash([16, 12]); ctx.lineWidth = brushSize;
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      ctx.restore();
+      obj.faceTextures[fi].needsUpdate = true;
+    }
+    function commitStraightLine(obj, fi, uvA, uvB) {
+      const ctx = obj.faceCanvases[fi].getContext('2d');
+      ctx.putImageData(preLineSnap, 0, 0);
+      const a = uvToPx(uvA), b = uvToPx(uvB);
+      ctx.save();
+      ctx.lineCap = 'round'; ctx.strokeStyle = paintColor; ctx.lineWidth = brushSize;
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      ctx.restore();
+      obj.faceTextures[fi].needsUpdate = true;
+    }
+
+    renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
+
+    renderer.domElement.addEventListener('pointerdown', e => {
+      updateNDC(e);
+      lastPtr = { x: e.clientX, y: e.clientY };
+
+      // ---- GAME MODES ----
+      if (appMode !== 'studio') {
+        if (!gameState.active) return;
+        const targets = [];
+        if (gameState.promptObj) targets.push(gameState.promptObj);
+        gameState.options.forEach(o => targets.push(o.obj));
+        const hit = raycastMeshes(targets);
+        if (hit) {
+          const obj = hit.object.userData.cubeObj;
+          if (obj.animT > 0.5 && (e.button === 1 || e.altKey || obj === gameState.promptObj)) {
+            selectedObj = obj;
+            obj.reveal5s = false; obj.autoSpin = false; obj.targetQuat = null;
+            isRotatingCube = true;
+            return;
+          }
+          const opt = gameState.options.find(o => o.obj === obj);
+          if (opt && e.button === 0) handleGameChoice(opt);
+        }
+        return;
+      }
+
+      // ---- STUDIO MODE ----
+      if (e.button === 1 || (e.button === 0 && e.altKey)) {
+        e.preventDefault();
+        const hit = raycastMeshes(studioObjects);
+        if (hit && hit.object.userData.cubeObj.animT > 0.35) {
+          selectStudioObject(hit.object.userData.cubeObj);
+          selectedObj.autoSpin = false; selectedObj.targetQuat = null;
+          isRotatingCube = true;
+        } else {
+          isPanning = true;
+        }
+        return;
+      }
+      if (spaceHeld) { isPanning = true; return; }
+
+      if (activeTool === 'grid' && e.button === 0) {
+        raycaster.setFromCamera(ndc, camera);
+        const pt = new THREE.Vector3();
+        if (raycaster.ray.intersectPlane(gridPlaneXY, pt)) toggleDraftCell(Math.floor(pt.x), Math.floor(pt.y));
+        return;
+      }
+
+      if (activeTool === 'brush' || activeTool === 'line') {
+        const hit = raycastMeshes(studioObjects);
+        if (hit && (e.button === 0 || e.button === 2)) {
+          const obj = hit.object.userData.cubeObj, fi = hit.object.userData.faceIndex;
+          selectStudioObject(obj);
+          paintObj = obj; paintFace = fi;
+          if (e.button === 2) {
+            isErasing = true; lastUV = hit.uv.clone(); strokeSeg(obj, fi, lastUV, lastUV, true);
+          } else if (activeTool === 'line' || e.shiftKey) {
+            isDrawingLine = true; lineStartUV = hit.uv.clone();
+            preLineSnap = obj.faceCanvases[fi].getContext('2d').getImageData(0, 0, TEX_SIZE, TEX_SIZE);
+          } else {
+            isPainting = true; lastUV = hit.uv.clone(); strokeSeg(obj, fi, lastUV, lastUV, false);
+          }
+          return;
+        }
+        isPanning = true; return;
+      }
+
+      if (activeTool === 'text' && e.button === 0) {
+        const hit = raycastMeshes(studioObjects);
+        if (hit) {
+          const obj = hit.object.userData.cubeObj, fi = hit.object.userData.faceIndex;
+          selectStudioObject(obj);
+          pendingText = { obj, fi, uv: hit.uv.clone() };
+          const w = document.getElementById('floatingTextInputWrap');
+          const inp = document.getElementById('floatingTextInput');
+          w.style.left = Math.min(window.innerWidth - 170, Math.max(10, e.clientX - 40)) + 'px';
+          w.style.top = Math.min(window.innerHeight - 90, Math.max(66, e.clientY - 20)) + 'px';
+          w.classList.remove('hidden'); inp.value = ''; setTimeout(() => inp.focus(), 10);
+          return;
+        }
+        isPanning = true; return;
+      }
+
+      if (activeTool === 'select') {
+        if (e.button === 2) { isPanning = true; return; }
+        const hit = raycastMeshes(studioObjects);
+        if (hit && e.button === 0) {
+          const obj = hit.object.userData.cubeObj;
+          selectStudioObject(obj);
+          if (!obj.locked && moveObjMode) {
+            isMovingObj = true;
+            updateMoveFootprint(obj);
+          } else {
+            isPanning = true;
+          }
+          SFX.click();
+        } else {
+          isPanning = true;
+        }
+      }
+    });
+
+    window.addEventListener('pointermove', e => {
+      const dx = e.clientX - lastPtr.x, dy = e.clientY - lastPtr.y;
+      lastPtr = { x: e.clientX, y: e.clientY };
+
+      if (isRotatingCube && selectedObj) {
+        const sp = 0.0085;
+        const qY = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), dx * sp);
+        const qX = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), dy * sp);
+        selectedObj.rotGroup.quaternion.premultiply(qY).premultiply(qX);
+        return;
+      }
+
+      // Hover highlight on 2D/3D objects
+      if (!isPanning && !isMovingObj && !isPainting && !isErasing && !isDrawingLine) {
+        updateNDC(e);
+        const list = appMode === 'studio' ? studioObjects : gameState.options.map(o => o.obj);
+        const hit = raycastMeshes(list);
+        const newHover = hit ? hit.object.userData.cubeObj : null;
+        if (newHover !== hoveredObj) {
+          if (hoveredObj) { hoveredObj.isHovered = false; hoveredObj.updateHighlights(); }
+          hoveredObj = newHover;
+          if (hoveredObj) { hoveredObj.isHovered = true; hoveredObj.updateHighlights(); }
+        }
+      }
+
+      if (appMode !== 'studio') return;
+
+      if (isPanning) {
+        const panScale = camState.z * 0.00145;
+        camState.x -= dx * panScale;
+        camState.y += dy * panScale;
+        applyCamera();
+        return;
+      }
+      if (isMovingObj && selectedObj && !selectedObj.locked) {
+        updateNDC(e);
+        raycaster.setFromCamera(ndc, camera);
+        const pt = new THREE.Vector3();
+        if (raycaster.ray.intersectPlane(gridPlaneXY, pt)) {
+          selectedObj.worldX = pt.x;
+          selectedObj.worldY = pt.y;
+          selectedObj.targetWorldX = pt.x;
+          selectedObj.targetWorldY = pt.y;
+          selectedObj.applyAnim(selectedObj.animT, true);
+          updateMoveFootprint(selectedObj);
+        }
+        return;
+      }
+      if ((isPainting || isErasing || isDrawingLine) && paintObj) {
+        updateNDC(e);
+        raycaster.setFromCamera(ndc, camera);
+        const hit = raycaster.intersectObject(paintObj.faceMeshes[paintFace], false)[0];
+        if (hit) {
+          if (isDrawingLine) previewGhostLine(paintObj, paintFace, lineStartUV, hit.uv);
+          else { strokeSeg(paintObj, paintFace, lastUV, hit.uv, isErasing); lastUV = hit.uv.clone(); }
+        }
+      }
+    });
+
+    window.addEventListener('pointerup', e => {
+      if (isMovingObj && selectedObj) {
+        // Snap cleanly to integer grid on release!
+        selectedObj.worldX = snapToGrid(selectedObj.worldX, selectedObj.scaleVal);
+        selectedObj.worldY = snapToGrid(selectedObj.worldY, selectedObj.scaleVal);
+        selectedObj.targetWorldX = selectedObj.worldX;
+        selectedObj.targetWorldY = selectedObj.worldY;
+        selectedObj.applyAnim(selectedObj.animT, true);
+        updateMoveFootprint(null);
+        SFX.snap();
+      }
+      if (isDrawingLine && paintObj) {
+        updateNDC(e);
+        raycaster.setFromCamera(ndc, camera);
+        const hit = raycaster.intersectObject(paintObj.faceMeshes[paintFace], false)[0];
+        if (hit) commitStraightLine(paintObj, paintFace, lineStartUV, hit.uv);
+        else paintObj.faceCanvases[paintFace].getContext('2d').putImageData(preLineSnap, 0, 0);
+        paintObj.faceTextures[paintFace].needsUpdate = true;
+      }
+      isPanning = false; isRotatingCube = false; isMovingObj = false;
+      isPainting = false; isErasing = false; isDrawingLine = false; paintObj = null;
+    });
+
+    renderer.domElement.addEventListener('wheel', e => {
+      if (appMode !== 'studio') return;
+      e.preventDefault();
+      camState.z += e.deltaY * 0.012;
+      applyCamera();
+    }, { passive: false });
+
+    function commitText() {
+      const w = document.getElementById('floatingTextInputWrap');
+      const val = document.getElementById('floatingTextInput').value.trim();
+      w.classList.add('hidden');
+      if (!val || !pendingText) return;
+      const { obj, fi, uv } = pendingText;
+      const ctx = obj.faceCanvases[fi].getContext('2d');
+      const pt = uvToPx(uv);
+      ctx.save();
+      ctx.fillStyle = paintColor;
+      const fs = textAutoSize ? Math.max(84, Math.min(260, Math.floor(380 / Math.max(1, val.length * 0.65)))) : textCustomSize;
+      ctx.font = `900 ${fs}px Inter, sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(val, pt.x, pt.y);
+      ctx.restore();
+      obj.faceTextures[fi].needsUpdate = true;
+      pendingText = null; SFX.pop();
+    }
+    document.getElementById('floatingTextOk').addEventListener('click', commitText);
+    document.getElementById('floatingTextCancel').addEventListener('click', () => document.getElementById('floatingTextInputWrap').classList.add('hidden'));
+    document.getElementById('floatingTextInput').addEventListener('keydown', e => {
+      if (e.key === 'Enter') commitText();
+      if (e.key === 'Escape') document.getElementById('floatingTextInputWrap').classList.add('hidden');
+    });
+
+    // =========================================================================
+    // 11. STUDIO TOOLBAR & CONTEXT BAR ACTIONS
+    // =========================================================================
+    function setActiveTool(t) {
+      activeTool = t; moveObjMode = false;
+      ['toolSelect','toolGrid','toolBrush','toolLine','toolText'].forEach(id => document.getElementById(id).classList.remove('active'));
+      const m = { select:'toolSelect', grid:'toolGrid', brush:'toolBrush', line:'toolLine', text:'toolText' };
+      if (m[t]) document.getElementById(m[t]).classList.add('active');
+      if (t === 'brush' || t === 'line' || t === 'text') {
+        studioObjects.forEach(o => o.autoSpin = false);
+        if (selectedObj) document.getElementById('ctxSpin').classList.remove('active');
+      }
+      const sub = document.getElementById('subToolPill');
+      const sc = document.getElementById('subStrokeControls');
+      const tc = document.getElementById('subTextControls');
+      const gc = document.getElementById('subGridControls');
+      sc.classList.add('hidden'); sc.classList.remove('flex');
+      tc.classList.add('hidden'); tc.classList.remove('flex');
+      gc.classList.add('hidden'); gc.classList.remove('flex');
+
+      if (appMode === 'studio' && (t === 'brush' || t === 'line')) {
+        sub.classList.remove('hidden'); sc.classList.remove('hidden'); sc.classList.add('flex');
+      } else if (appMode === 'studio' && t === 'text') {
+        sub.classList.remove('hidden'); tc.classList.remove('hidden'); tc.classList.add('flex');
+      } else if (appMode === 'studio' && t === 'grid') {
+        sub.classList.remove('hidden'); gc.classList.remove('hidden'); gc.classList.add('flex');
+        updateGridBuilderHUD();
+      } else {
+        sub.classList.add('hidden');
+      }
+      if (selectedObj) document.getElementById('ctxMove').classList.remove('active');
+      SFX.click();
+    }
+    document.getElementById('toolSelect').addEventListener('click', () => setActiveTool('select'));
+    document.getElementById('toolGrid').addEventListener('click', () => setActiveTool('grid'));
+    document.getElementById('toolBrush').addEventListener('click', () => setActiveTool('brush'));
+    document.getElementById('toolLine').addEventListener('click', () => setActiveTool('line'));
+    document.getElementById('toolText').addEventListener('click', () => setActiveTool('text'));
+
+    document.getElementById('brushSizeSlider').addEventListener('input', e => {
+      brushSize = parseInt(e.target.value, 10);
+      document.getElementById('brushSizeVal').textContent = brushSize;
+    });
+    document.querySelectorAll('.stroke-preset').forEach(b => b.addEventListener('click', () => {
+      brushSize = parseInt(b.dataset.sz, 10);
+      document.getElementById('brushSizeSlider').value = brushSize;
+      document.getElementById('brushSizeVal').textContent = brushSize;
+      SFX.click();
+    }));
+    document.getElementById('textSizeSlider').addEventListener('input', e => {
+      textCustomSize = parseInt(e.target.value, 10); textAutoSize = false;
+      document.getElementById('textAutoBtn').classList.replace('bg-blue-600','bg-slate-300');
+      document.getElementById('textAutoBtn').classList.replace('text-white','text-slate-700');
+      document.getElementById('textSizeVal').textContent = textCustomSize;
+    });
+    document.getElementById('textAutoBtn').addEventListener('click', () => {
+      textAutoSize = !textAutoSize;
+      const b = document.getElementById('textAutoBtn');
+      b.classList.toggle('bg-blue-600', textAutoSize); b.classList.toggle('text-white', textAutoSize);
+      b.classList.toggle('bg-slate-300', !textAutoSize); b.classList.toggle('text-slate-700', !textAutoSize);
+      SFX.click();
+    });
+
+    document.getElementById('btnZoomIn').addEventListener('click', () => { camState.z -= 2.5; applyCamera(); SFX.click(); });
+    document.getElementById('btnZoomOut').addEventListener('click', () => { camState.z += 2.5; applyCamera(); SFX.click(); });
+    document.getElementById('btnResetView').addEventListener('click', () => { camState = { x: 0.5, y: 0.5, z: 16 }; applyCamera(); SFX.click(); });
+
+    document.getElementById('ctxFold').addEventListener('click', () => {
+      if (!selectedObj || selectedObj.locked) return;
+      const next = selectedObj.targetAnimT > 0.5 ? 0 : 1;
+      selectedObj.setFoldTarget(next);
+      SFX.whoosh(next === 1);
+    });
+    document.getElementById('ctxSpin').addEventListener('click', () => {
+      if (!selectedObj) return;
+      selectedObj.autoSpin = !selectedObj.autoSpin;
+      if (selectedObj.autoSpin && selectedObj.targetAnimT < 0.5) { selectedObj.setFoldTarget(1); SFX.whoosh(true); }
+      document.getElementById('ctxSpin').classList.toggle('active', selectedObj.autoSpin);
+      SFX.click();
+    });
+    document.getElementById('ctxMove').addEventListener('click', () => {
+      setActiveTool('select'); moveObjMode = !moveObjMode;
+      document.getElementById('ctxMove').classList.toggle('active', moveObjMode);
+    });
+    function stepScale(dir) {
+      if (!selectedObj || selectedObj.locked) return;
+      selectedObj.scaleIdx = Math.max(0, Math.min(SCALE_STEPS.length - 1, selectedObj.scaleIdx + dir));
+      selectedObj.scaleVal = SCALE_STEPS[selectedObj.scaleIdx];
+      selectedObj.worldX = snapToGrid(selectedObj.worldX, selectedObj.scaleVal);
+      selectedObj.worldY = snapToGrid(selectedObj.worldY, selectedObj.scaleVal);
+      selectedObj.targetWorldX = selectedObj.worldX; selectedObj.targetWorldY = selectedObj.worldY;
+      selectedObj.applyAnim(selectedObj.animT, true);
+      document.getElementById('ctxScaleBadge').textContent = selectedObj.scaleVal + '×';
+      SFX.snap();
+    }
+    document.getElementById('ctxScaleUp').addEventListener('click', () => stepScale(1));
+    document.getElementById('ctxScaleDown').addEventListener('click', () => stepScale(-1));
+    document.getElementById('ctxLock').addEventListener('click', () => { if (selectedObj) { selectedObj.locked = !selectedObj.locked; selectStudioObject(selectedObj); SFX.click(); } });
+    document.getElementById('ctxPaint').addEventListener('click', () => setActiveTool('brush'));
+    document.querySelectorAll('.face-snap').forEach(b => b.addEventListener('click', () => { if (selectedObj) { selectedObj.snapToFace(parseInt(b.dataset.face, 10)); SFX.click(); } }));
+    document.getElementById('ctxIso').addEventListener('click', () => { if (selectedObj) { selectedObj.snapToIso(); SFX.click(); } });
+    document.getElementById('ctxDuplicate').addEventListener('click', () => {
+      if (!selectedObj) return;
+      spawnStudioObject(selectedObj.cells, {
+        canvases: selectedObj.faceCanvases, startFolded: selectedObj.targetAnimT > 0.5,
+        x: selectedObj.worldX + 4, y: selectedObj.worldY, scaleIdx: selectedObj.scaleIdx
+      });
+      SFX.pop();
+    });
+    document.getElementById('ctxDelete').addEventListener('click', () => {
+      if (!selectedObj) return;
+      selectedObj.removeFrom(studioGroup); selectedObj.dispose();
+      studioObjects = studioObjects.filter(o => o !== selectedObj);
+      selectStudioObject(studioObjects[studioObjects.length - 1] || null);
+      SFX.click();
+    });
+
+    // =========================================================================
+    // 12. QUICK TEMPLATES MODAL [N] (SHARED OFFSCREEN WEBGL RENDERER!)
+    // =========================================================================
+    let tplOpen = false, tplItems = [];
+    let offRenderer = null, offScene = null, offCam = null;
+
+    function initOffscreenPreview() {
+      if (offRenderer) return;
+      offRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      offRenderer.setSize(220, 150);
+      offScene = new THREE.Scene();
+      offScene.add(new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 0.95));
+      const dl = new THREE.DirectionalLight(0xffffff, 0.65);
+      dl.position.set(4, 6, 10);
+      offScene.add(dl);
+      offCam = new THREE.PerspectiveCamera(36, 220 / 150, 0.1, 50);
+      offCam.position.set(0, -1.6, 8.2);
+      offCam.lookAt(0, 0, 0.4);
+    }
+
+    function buildTemplates() {
+      initOffscreenPreview();
+      const grid = document.getElementById('templatesGrid');
+      grid.innerHTML = '';
+      tplItems.forEach(it => it.cube.dispose());
+      tplItems = [];
+
+      addTplCard(I18N[lang].tplCube3D, ALL_11_NETS[1].cells, true);
+      ALL_11_NETS.forEach((n, i) => addTplCard(`${i + 1}. ${n.name}`, n.cells, false));
+    }
+
+    function addTplCard(title, cells, ready3D) {
+      const btn = document.createElement('button');
+      btn.className = 'bg-slate-50 hover:bg-blue-50 border-2 border-slate-200 hover:border-blue-500 rounded-2xl p-2 flex flex-col items-center cursor-pointer transition';
+      const c = document.createElement('canvas'); c.width = 220; c.height = 150;
+      c.className = 'w-full h-28 rounded-xl bg-white border border-slate-200';
+      const lbl = document.createElement('div');
+      lbl.className = 'mt-1.5 text-xs font-bold text-slate-700';
+      lbl.textContent = title;
+      btn.appendChild(c); btn.appendChild(lbl);
+      btn.addEventListener('click', () => {
+        closeTemplates();
+        spawnStudioObject(cells, { numbered: true, startFolded: ready3D });
+        setActiveTool('select'); SFX.validNet();
+      });
+      document.getElementById('templatesGrid').appendChild(btn);
+
+      const cube = new CubeNetObject(cells, { numbered: true, x: 0, y: 0, liftZ: 0.6, startFolded: ready3D });
+      // Center net visually inside preview camera
+      let cx = 0, cy = 0; cube.relCells.forEach(p => { cx += p.dx; cy += p.dy; });
+      cube.worldX = -cx / 6; cube.worldY = -cy / 6;
+      tplItems.push({ canvas: c, cube, ready3D });
+    }
+
+    function renderTemplatePreviews(tSec) {
+      if (!tplOpen || !offRenderer) return;
+      // 13s loop: 5s flat -> 1.5s fold -> 5s folded -> 1.5s unfold
+      const cyc = tSec % 13.0;
+      let ft = 0;
+      if (cyc < 5.0) ft = 0;
+      else if (cyc < 6.5) ft = (cyc - 5.0) / 1.5;
+      else if (cyc < 11.5) ft = 1;
+      else ft = 1 - (cyc - 11.5) / 1.5;
+
+      for (const it of tplItems) {
+        offScene.add(it.cube.worldGroup);
+        const t = it.ready3D ? 1 : ft;
+        it.cube.applyAnim(t, true);
+        if (t > 0.5) it.cube.rotGroup.quaternion.copy(getRevealQuat(tSec));
+        else it.cube.rotGroup.quaternion.copy(ID_QUAT);
+
+        offRenderer.render(offScene, offCam);
+        const ctx = it.canvas.getContext('2d');
+        ctx.clearRect(0, 0, 220, 150);
+        ctx.drawImage(offRenderer.domElement, 0, 0);
+        offScene.remove(it.cube.worldGroup);
+      }
+    }
+
+    function openTemplates() { buildTemplates(); document.getElementById('templatesModal').classList.remove('hidden'); tplOpen = true; SFX.click(); }
+    function closeTemplates() { document.getElementById('templatesModal').classList.add('hidden'); tplOpen = false; }
+    document.getElementById('toolTemplates').addEventListener('click', openTemplates);
+    document.getElementById('closeTemplatesBtn').addEventListener('click', closeTemplates);
+
+    // =========================================================================
+    // 13. GAME MODES 1 & 2 DIRECTLY ON THE DRAFTING GRID
+    // =========================================================================
+    const gameConfig = { mode: 'game1', diff: 'easy', choices: 4, timerSec: 0, rotate3D: true };
+    const gameState = {
+      active: false, score: 0, correctCount: 0, wrongCount: 0, timeLeft: 0, timerId: null,
+      promptObj: null, options: [], required: 1, found: 0, badges: []
+    };
+
+    function updateGameSetupLabels() {
+      const t = I18N[lang], isM1 = gameConfig.mode === 'game1';
+      document.getElementById('setupTitle').textContent = isM1 ? t.setup1Title : t.setup2Title;
+      document.getElementById('setupSub').textContent = isM1 ? t.setup1Sub : t.setup2Sub;
+      document.getElementById('setupModeIcon').textContent = isM1 ? '🧩' : '🎲';
+      document.getElementById('lblDiff').textContent = t.lblDiff;
+      document.getElementById('optDiffEasy').textContent = t.easy;
+      document.getElementById('optDiffMed').textContent = t.med;
+      document.getElementById('lblChoices').textContent = t.lblChoices;
+      document.getElementById('lblTimer').textContent = t.lblTimer;
+      document.getElementById('lblRotate').textContent = t.lblRotate;
+      document.getElementById('optRotOn').textContent = t.rotOn;
+      document.getElementById('optRotOff').textContent = t.rotOff;
+      document.getElementById('btnStartGameLabel').textContent = t.startGame;
+      document.getElementById('optRotateWrap').classList.toggle('hidden', !isM1);
+      document.getElementById('summaryTitle').textContent = t.timeUp;
+      document.getElementById('sumScoreLbl').textContent = t.scoreLbl;
+      document.getElementById('sumCorrectLbl').textContent = t.correctLbl;
+      document.getElementById('sumWrongLbl').textContent = t.wrongLbl;
+      document.getElementById('btnPlayAgain').textContent = t.playAgain;
+      document.getElementById('btnSummaryStudio').textContent = t.backStudio;
+    }
+
+    function setOptStyle(on, off) {
+      on.className = 'py-2 px-3 rounded-xl font-bold text-sm border-2 border-blue-600 bg-blue-50 text-blue-700 cursor-pointer';
+      off.className = 'py-2 px-3 rounded-xl font-bold text-sm border-2 border-slate-200 bg-white/80 text-slate-600 cursor-pointer';
+    }
+    document.getElementById('optDiffEasy').addEventListener('click', () => { gameConfig.diff='easy'; gameConfig.choices=4; setOptStyle(optDiffEasy,optDiffMed); optChoicesWrap.classList.add('hidden'); SFX.click(); });
+    document.getElementById('optDiffMed').addEventListener('click', () => { gameConfig.diff='med'; gameConfig.choices=6; setOptStyle(optDiffMed,optDiffEasy); optChoicesWrap.classList.remove('hidden'); SFX.click(); });
+    document.querySelectorAll('.choice-cnt-btn').forEach(b => b.addEventListener('click', () => {
+      gameConfig.choices = parseInt(b.dataset.cnt, 10);
+      document.querySelectorAll('.choice-cnt-btn').forEach(x => x.className = x===b ? 'choice-cnt-btn py-1.5 rounded-xl font-bold text-sm border-2 border-blue-600 bg-blue-50 text-blue-700 cursor-pointer' : 'choice-cnt-btn py-1.5 rounded-xl font-bold text-sm border-2 border-slate-200 bg-white/80 text-slate-600 cursor-pointer');
+      SFX.click();
+    }));
+    document.querySelectorAll('.timer-btn').forEach(b => b.addEventListener('click', () => {
+      gameConfig.timerSec = parseInt(b.dataset.sec, 10);
+      document.querySelectorAll('.timer-btn').forEach(x => x.className = x===b ? 'timer-btn py-1.5 rounded-xl font-bold text-sm border-2 border-blue-600 bg-blue-50 text-blue-700 cursor-pointer' : 'timer-btn py-1.5 rounded-xl font-bold text-sm border-2 border-slate-200 bg-white/80 text-slate-600 cursor-pointer');
+      SFX.click();
+    }));
+    document.getElementById('optRotOn').addEventListener('click', () => { gameConfig.rotate3D=true; setOptStyle(optRotOn,optRotOff); SFX.click(); });
+    document.getElementById('optRotOff').addEventListener('click', () => { gameConfig.rotate3D=false; setOptStyle(optRotOff,optRotOn); SFX.click(); });
+
+    function clearGameObjects() {
+      while (gameGroup.children.length > 0) gameGroup.remove(gameGroup.children[0]);
+      if (gameState.promptObj) { gameState.promptObj.dispose(); gameState.promptObj = null; }
+      gameState.options.forEach(o => o.obj.dispose());
+      gameState.options = [];
+      gameState.badges = [];
+      document.getElementById('gameLabelsOverlay').innerHTML = '';
+    }
+
+    function startGame() {
+      gameState.active = true; gameState.score = 0; gameState.correctCount = 0; gameState.wrongCount = 0;
+      document.getElementById('hudScore').textContent = '0';
+      document.getElementById('gameSetupOverlay').classList.add('hidden');
+      document.getElementById('gameSummaryModal').classList.add('hidden');
+      document.getElementById('gameHUD').classList.remove('hidden');
+      document.getElementById('gameLabelsOverlay').classList.remove('hidden');
+
+      clearInterval(gameState.timerId);
+      const tw = document.getElementById('hudTimerWrap');
+      if (gameConfig.timerSec > 0) {
+        gameState.timeLeft = gameConfig.timerSec;
+        tw.classList.remove('hidden');
+        document.getElementById('hudTimer').textContent = gameState.timeLeft + 's';
+        gameState.timerId = setInterval(() => {
+          gameState.timeLeft--;
+          document.getElementById('hudTimer').textContent = gameState.timeLeft + 's';
+          if (gameState.timeLeft <= 5 && gameState.timeLeft > 0) SFX.tick();
+          if (gameState.timeLeft <= 0) { clearInterval(gameState.timerId); showSummary(); }
+        }, 1000);
+      } else tw.classList.add('hidden');
+
+      buildGameRound();
+      SFX.validNet();
+    }
+
+    function buildGameRound() {
+      clearGameObjects();
+      gameState.found = 0;
+      document.getElementById('btnNextRoundHUD').classList.add('hidden');
+
+      const pats = PATTERNS.slice().sort(() => Math.random() - 0.5).slice(0, 6);
+      const baseSpecs = pats.map(p => ({ pid: p.pid, sym: p.sym, rot: Math.floor(Math.random() * 4) }));
+      const netPool = gameConfig.diff === 'easy' ? ALL_11_NETS.slice(0, 5) : ALL_11_NETS;
+      const baseNet = netPool[Math.floor(Math.random() * netPool.length)];
+      const targetSig = buildCubeSig(baseNet.cells, baseSpecs);
+
+      gameState.required = (gameConfig.mode === 'game1' && gameConfig.diff === 'med') ? 2 : 1;
+      const mb = document.getElementById('hudMultiBadge');
+      if (gameState.required === 2) { mb.classList.remove('hidden'); mb.textContent = I18N[lang].findTwo(0); }
+      else mb.classList.add('hidden');
+
+      const n = gameConfig.choices;
+      const cols = n <= 4 ? 2 : (n <= 6 ? 3 : (n <= 8 ? 4 : 5));
+      const rows = Math.ceil(n / cols);
+      const isM1 = gameConfig.mode === 'game1';
+      const cellSpacingX = isM1 ? 5.5 : 3.8;
+      const cellSpacingY = isM1 ? 4.5 : 3.8;
+      const rightWidth = (cols - 1) * cellSpacingX;
+      const totalHeight = (rows - 1) * cellSpacingY;
+
+      const promptX = -(rightWidth / 2) - 4.5;
+      const promptY = 0.5;
+      const optionsStartX = promptX + 6.0;
+
+      const arenaSpanX = Math.abs(promptX) + optionsStartX + rightWidth + 5.2;
+      const arenaSpanY = Math.max(9.0, totalHeight + 6.8);
+      const aspect = Math.max(0.7, renderer.domElement.clientWidth / Math.max(1, renderer.domElement.clientHeight));
+      const fovRad = THREE.MathUtils.degToRad(camera.fov);
+      const distY = (arenaSpanY / 2) / Math.tan(fovRad / 2);
+      const distX = (arenaSpanX / 2) / (Math.tan(fovRad / 2) * aspect);
+      camState = { x: (promptX + optionsStartX + rightWidth) / 2, y: 0.5, z: Math.max(distX, distY, 12.5) };
+      applyCamera();
+
+      const pObj = new CubeNetObject(baseNet.cells, {
+        specs: baseSpecs, x: promptX, y: promptY, scale: isM1 ? 1.5 : 1.0,
+        startFolded: isM1, liftZ: isM1 ? 3.2 : 2.5, reveal5s: isM1 && gameConfig.rotate3D
+      });
+      if (isM1 && !gameConfig.rotate3D) pObj.rotGroup.quaternion.copy(ISO_QUAT);
+      pObj.addTo(gameGroup);
+      gameState.promptObj = pObj;
+
+      const overlay = document.getElementById('gameLabelsOverlay');
+      const pBadge = document.createElement('div');
+      pBadge.className = 'game-badge prompt-badge';
+      pBadge.textContent = I18N[lang].promptTag;
+      overlay.appendChild(pBadge);
+      gameState.badges.push({ el: pBadge, worldPos: new THREE.Vector3(promptX, promptY - (isM1 ? 2.4 : 2.1), 0.1) });
+
+      const rawOpts = [{ cells: baseNet.cells, specs: baseSpecs, isCorrect: true }];
+      if (gameState.required === 2) {
+        const other = ALL_11_NETS.filter(x => x.id !== baseNet.id);
+        const net2 = other[Math.floor(Math.random() * other.length)];
+        rawOpts.push({ cells: net2.cells, specs: mapSigToNet(targetSig, net2.cells), isCorrect: true });
+      }
+      let guard = 0;
+      while (rawOpts.length < n && guard < 240) {
+        guard++;
+        const dNet = netPool[Math.floor(Math.random() * netPool.length)];
+        const dSpecs = baseSpecs.map(s => ({ ...s }));
+        if (Math.random() < 0.7) {
+          const a = Math.floor(Math.random() * 6), b = (a + 1 + Math.floor(Math.random() * 5)) % 6;
+          [dSpecs[a], dSpecs[b]] = [dSpecs[b], dSpecs[a]];
+        } else {
+          const a = Math.floor(Math.random() * 6);
+          dSpecs[a].rot = (dSpecs[a].rot + 1 + Math.floor(Math.random() * 3)) % 4;
+        }
+        if (!cubesMatch(targetSig, buildCubeSig(dNet.cells, dSpecs))) {
+          rawOpts.push({ cells: dNet.cells, specs: dSpecs, isCorrect: false });
+        }
+      }
+      rawOpts.sort(() => Math.random() - 0.5);
+
+      rawOpts.forEach((ro, idx) => {
+        const col = idx % cols, row = Math.floor(idx / cols);
+        const ox = snapToGrid(optionsStartX + col * cellSpacingX, 1.0);
+        const oy = snapToGrid((totalHeight / 2) - row * cellSpacingY + 0.5, 1.0);
+        const obj = new CubeNetObject(ro.cells, {
+          specs: ro.specs, x: ox, y: oy, scale: isM1 ? 1.0 : 1.0,
+          startFolded: !isM1, liftZ: 2.3, reveal5s: !isM1
+        });
+        obj.addTo(gameGroup);
+
+        const badge = document.createElement('button');
+        badge.className = 'game-badge';
+        badge.textContent = String.fromCharCode(65 + idx);
+        const opt = { ...ro, obj, badge, found: false };
+        badge.addEventListener('click', () => handleGameChoice(opt));
+        overlay.appendChild(badge);
+        gameState.badges.push({ el: badge, worldPos: new THREE.Vector3(ox, oy - (isM1 ? 1.9 : 1.65), 0.1) });
+        gameState.options.push(opt);
+      });
+    }
+
+    function handleGameChoice(opt) {
+      if (!gameState.active || opt.found) return;
+      if (opt.isCorrect) {
+        opt.found = true;
+        gameState.found++;
+        opt.badge.classList.add('correct');
+        opt.obj.overrideColor = 0x16a34a;
+        opt.obj.updateHighlights();
+
+        opt.obj.reveal5s = false;
+        opt.obj.autoSpin = false;
+        opt.obj.setFoldTarget(gameConfig.mode === 'game1' ? 1 : 0);
+        SFX.whoosh(gameConfig.mode === 'game1');
+
+        if (gameState.required === 2) {
+          document.getElementById('hudMultiBadge').textContent = I18N[lang].findTwo(gameState.found);
+        }
+        if (gameState.found >= gameState.required) {
+          gameState.score += (gameConfig.diff === 'med' ? 20 : 10) + (gameConfig.choices >= 8 ? 5 : 0);
+          gameState.correctCount++;
+          document.getElementById('hudScore').textContent = gameState.score;
+          SFX.correct();
+          launchConfetti();
+          document.getElementById('btnNextRoundHUD').classList.remove('hidden');
+        } else {
+          SFX.validNet();
+        }
+      } else {
+        gameState.wrongCount++;
+        if (gameConfig.timerSec > 0) {
+          gameState.score = Math.max(0, gameState.score - 5);
+          document.getElementById('hudScore').textContent = gameState.score;
+        }
+        opt.badge.classList.add('wrong');
+        opt.obj.overrideColor = 0xef4444;
+        opt.obj.updateHighlights();
+        SFX.wrong();
+        setTimeout(() => {
+          opt.badge.classList.remove('wrong');
+          opt.obj.overrideColor = null;
+          opt.obj.updateHighlights();
+        }, 480);
+      }
+    }
+
+    function updateProjectedBadges() {
+      if (appMode === 'studio' || !gameState.active) return;
+      const w = renderer.domElement.clientWidth, h = renderer.domElement.clientHeight;
+      const v = new THREE.Vector3();
+      for (const b of gameState.badges) {
+        v.copy(b.worldPos).project(camera);
+        b.el.style.left = ((v.x * 0.5 + 0.5) * w) + 'px';
+        b.el.style.top = ((-v.y * 0.5 + 0.5) * h) + 'px';
+      }
+    }
+
+    function showSummary() {
+      gameState.active = false;
+      document.getElementById('sumScoreVal').textContent = gameState.score;
+      document.getElementById('sumCorrectVal').textContent = gameState.correctCount;
+      document.getElementById('sumWrongVal').textContent = gameState.wrongCount;
+      document.getElementById('gameSummaryModal').classList.remove('hidden');
+      SFX.correct();
+    }
+
+    document.getElementById('btnStartGame').addEventListener('click', startGame);
+    document.getElementById('btnPlayAgain').addEventListener('click', startGame);
+    document.getElementById('btnNextRoundHUD').addEventListener('click', () => { buildGameRound(); SFX.click(); });
+    document.getElementById('btnBackSetup').addEventListener('click', () => {
+      clearInterval(gameState.timerId); gameState.active = false;
+      document.getElementById('gameHUD').classList.add('hidden');
+      document.getElementById('gameSetupOverlay').classList.remove('hidden');
+      SFX.click();
+    });
+    document.getElementById('btnSummaryStudio').addEventListener('click', () => switchMode('studio'));
+
+    // =========================================================================
+    // 14. CONFETTI
+    // =========================================================================
+    const confC = document.getElementById('confettiCanvas'), confCtx = confC.getContext('2d');
+    let confetti = [];
+    function launchConfetti() {
+      confC.width = window.innerWidth; confC.height = window.innerHeight;
+      const cols = ['#ef4444','#3b82f6','#22c55e','#eab308','#f97316','#ec4899','#a855f7'];
+      for (let i = 0; i < 85; i++) {
+        confetti.push({
+          x: window.innerWidth * 0.5 + (Math.random() - 0.5) * 260, y: window.innerHeight * 0.42,
+          vx: (Math.random() - 0.5) * 14, vy: -Math.random() * 12 - 4,
+          s: Math.random() * 7 + 4, col: cols[i % cols.length], rot: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 0.25, life: 1
+        });
+      }
+    }
+    function tickConfetti() {
+      if (!confetti.length) return;
+      confCtx.clearRect(0, 0, confC.width, confC.height);
+      confetti.forEach(p => {
+        p.x += p.vx; p.y += p.vy; p.vy += 0.35; p.rot += p.vr; p.life -= 0.015;
+        confCtx.save(); confCtx.globalAlpha = Math.max(0, p.life);
+        confCtx.translate(p.x, p.y); confCtx.rotate(p.rot);
+        confCtx.fillStyle = p.col; confCtx.fillRect(-p.s/2, -p.s/2, p.s, p.s*0.6);
+        confCtx.restore();
+      });
+      confetti = confetti.filter(p => p.life > 0);
+      if (!confetti.length) confCtx.clearRect(0, 0, confC.width, confC.height);
+    }
+
+    // =========================================================================
+    // 15. MODE SWITCHING, KEYS, RESIZE & LOOP
+    // =========================================================================
+    function switchMode(mode) {
+      appMode = mode;
+      clearInterval(gameState.timerId); gameState.active = false;
+      ['modeStudioBtn','modeGame1Btn','modeGame2Btn'].forEach(id => document.getElementById(id).classList.remove('active'));
+      if (mode === 'studio') {
+        document.getElementById('modeStudioBtn').classList.add('active');
+        studioGroup.visible = true; gameGroup.visible = false;
+        document.getElementById('studioCenterIsland').classList.remove('hidden');
+        document.getElementById('gameSetupOverlay').classList.add('hidden');
+        document.getElementById('gameHUD').classList.add('hidden');
+        document.getElementById('gameSummaryModal').classList.add('hidden');
+        document.getElementById('gameLabelsOverlay').classList.add('hidden');
+        camState = { x: 0.5, y: 0.5, z: 16 }; applyCamera();
+        selectStudioObject(selectedObj);
+        setActiveTool(activeTool);
+      } else {
+        document.getElementById(mode === 'game1' ? 'modeGame1Btn' : 'modeGame2Btn').classList.add('active');
+        studioGroup.visible = false; gameGroup.visible = true;
+        document.getElementById('studioCenterIsland').classList.add('hidden');
+        document.getElementById('subToolPill').classList.add('hidden');
+        document.getElementById('objectCtxBar').classList.add('hidden');
+        document.getElementById('gameHUD').classList.add('hidden');
+        document.getElementById('gameSummaryModal').classList.add('hidden');
+        document.getElementById('gameSetupOverlay').classList.remove('hidden');
+        gameConfig.mode = mode;
+        updateGameSetupLabels();
+      }
+      SFX.click();
+    }
+    document.getElementById('modeStudioBtn').addEventListener('click', () => switchMode('studio'));
+    document.getElementById('modeGame1Btn').addEventListener('click', () => switchMode('game1'));
+    document.getElementById('modeGame2Btn').addEventListener('click', () => switchMode('game2'));
+
+    document.getElementById('btnSound').addEventListener('click', () => {
+      sfxMuted = !sfxMuted;
+      iconSoundOn.classList.toggle('hidden', sfxMuted);
+      iconSoundOff.classList.toggle('hidden', !sfxMuted);
+      if (!sfxMuted) SFX.pop();
+    });
+    document.getElementById('btnLang').addEventListener('click', () => { lang = lang === 'vi' ? 'en' : 'vi'; applyLanguage(); SFX.click(); });
+    document.getElementById('btnHelp').addEventListener('click', () => { document.getElementById('helpModal').classList.remove('hidden'); SFX.click(); });
+    document.getElementById('closeHelpBtn').addEventListener('click', () => document.getElementById('helpModal').classList.add('hidden'));
+
+    window.addEventListener('keydown', e => {
+      if (e.code === 'Space') spaceHeld = true;
+      if (document.activeElement.tagName === 'INPUT') return;
+      const k = e.key.toLowerCase();
+      if (k === '1') switchMode('studio');
+      else if (k === '2') switchMode('game1');
+      else if (k === '3') switchMode('game2');
+      else if (k === 'm') document.getElementById('btnSound').click();
+      else if (k === 'h' || k === '?') document.getElementById('btnHelp').click();
+      else if (k === 'escape') { closeTemplates(); document.getElementById('helpModal').classList.add('hidden'); }
+      if (appMode !== 'studio') return;
+      if (k === 'v') setActiveTool('select');
+      else if (k === 'g') setActiveTool('grid');
+      else if (k === 'b') setActiveTool('brush');
+      else if (k === 'l') setActiveTool('line');
+      else if (k === 't') setActiveTool('text');
+      else if (k === 'n') openTemplates();
+      else if (k === 'f') document.getElementById('ctxFold').click();
+      else if (k === 'r') document.getElementById('ctxSpin').click();
+      else if (k === 'w') document.getElementById('ctxMove').click();
+      else if (k === 'd') document.getElementById('ctxDuplicate').click();
+      else if (k === 'delete' || k === 'backspace') document.getElementById('ctxDelete').click();
+      else if (k === '=' || k === '+') document.getElementById('btnZoomIn').click();
+      else if (k === '-') document.getElementById('btnZoomOut').click();
+      else if (k === '0') document.getElementById('btnResetView').click();
+      else if (k === 'enter' && activeTool === 'grid' && draftValid) commitDraft();
+    });
+    window.addEventListener('keyup', e => { if (e.code === 'Space') spaceHeld = false; });
+
+    function resize() {
+      const w = window.innerWidth, h = window.innerHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    }
+    window.addEventListener('resize', resize);
+
+    let lastTime = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      const tSec = now / 1000;
+
+      if (appMode === 'studio') {
+        studioObjects.forEach(o => o.update(dt, tSec));
+      } else if (gameState.active) {
+        if (gameState.promptObj) gameState.promptObj.update(dt, tSec);
+        gameState.options.forEach(o => o.obj.update(dt, tSec));
+        updateProjectedBadges();
+      }
+
+      if (tplOpen) renderTemplatePreviews(tSec);
+
+      renderer.render(scene, camera);
+      tickConfetti();
+    }
+
+    window.onload = () => {
+      resize();
+      applyLanguage();
+      requestAnimationFrame(animate);
+    };
+  })();
+  </script>
+</body>
+</html>
