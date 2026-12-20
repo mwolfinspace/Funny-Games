@@ -94,7 +94,7 @@
     /* Projected Game Label Badges */
     .game-badge {
       position: absolute; transform: translate(-50%, -50%);
-      min-width: 38px; height: 38px; padding: 0 11px;
+      min-width: 38px; height: 38px; padding: 0 10px; gap: 5px;
       border-radius: 12px;
       background: rgba(255, 255, 255, 0.92);
       backdrop-filter: blur(6px);
@@ -105,13 +105,21 @@
       cursor: pointer; pointer-events: auto;
       transition: transform 0.14s ease, background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
     }
+    .game-badge .badge-mode {
+      font-size: 9px; font-weight: 900; letter-spacing: 0.03em; line-height: 1;
+      padding: 3px 4px; border-radius: 5px;
+      background: rgba(37, 99, 235, 0.12); color: #1d4ed8;
+    }
     .game-badge:hover { transform: translate(-50%, -50%) scale(1.1); border-color: #2563eb; color: #2563eb; }
     .game-badge.correct { background: #16a34a; border-color: #14532d; color: #ffffff; transform: translate(-50%, -50%) scale(1.08); }
-    .game-badge.wrong { background: #ef4444; border-color: #991b1b; color: #ffffff; animation: badgeShake 0.4s ease-in-out; pointer-events: none; }
+    .game-badge.correct .badge-mode { background: rgba(255, 255, 255, 0.2); color: #ffffff; }
+    .game-badge.wrong { background: #ef4444; border-color: #991b1b; color: #ffffff; animation: badgeShake 0.4s ease-in-out; }
+    .game-badge.wrong .badge-mode { background: rgba(255, 255, 255, 0.2); color: #ffffff; }
     .game-badge.prompt-badge {
       background: #0f172a; color: #ffffff; border-color: #0f172a;
-      font-size: 12px; letter-spacing: 0.05em; height: 30px; pointer-events: none;
+      font-size: 12px; letter-spacing: 0.05em; height: 30px; pointer-events: auto;
     }
+    .game-badge.prompt-badge .badge-mode { background: rgba(255, 255, 255, 0.16); color: #dbeafe; }
 
     @keyframes badgeShake {
       0%, 100% { transform: translate(-50%, -50%) translateX(0); }
@@ -1735,6 +1743,9 @@
     }
 
     renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
+    // Stop the browser's middle-click autoscroll so middle-drag can pan the camera.
+    renderer.domElement.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); });
+    renderer.domElement.addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); });
 
     renderer.domElement.addEventListener('pointerdown', e => {
       updateNDC(e);
@@ -1743,13 +1754,18 @@
       // ---- GAME MODES ----
       if (appMode !== 'studio') {
         if (!gameState.active) return;
+        if (e.button === 1) {
+          e.preventDefault();
+          isPanning = true;
+          return;
+        }
         const targets = [];
         if (gameState.promptObj) targets.push(gameState.promptObj);
         gameState.options.forEach(o => targets.push(o.obj));
         const hit = raycastMeshes(targets);
         if (hit) {
           const obj = hit.object.userData.cubeObj;
-          if (obj.animT > 0.5 && (e.button === 1 || e.altKey || obj === gameState.promptObj)) {
+          if (obj.animT > 0.5 && (e.altKey || obj === gameState.promptObj)) {
             selectedObj = obj;
             obj.reveal5s = false; obj.autoSpin = false; obj.targetQuat = null;
             isRotatingCube = true;
@@ -1862,8 +1878,6 @@
         }
       }
 
-      if (appMode !== 'studio') return;
-
       if (isPanning) {
         const panScale = camState.z * 0.00145;
         camState.x -= dx * panScale;
@@ -1871,6 +1885,7 @@
         applyCamera();
         return;
       }
+      if (appMode !== 'studio') return;
       if (isMovingObj && selectedObj && !selectedObj.locked) {
         updateNDC(e);
         raycaster.setFromCamera(ndc, camera);
@@ -1940,7 +1955,6 @@
     });
 
     renderer.domElement.addEventListener('wheel', e => {
-      if (appMode !== 'studio') return;
       e.preventDefault();
       camState.z += e.deltaY * 0.012;
       applyCamera();
@@ -2295,6 +2309,41 @@
       else setOptStyle(optRotOff, optRotOn);
     }
 
+    function makeGameBadge(text, isPrompt) {
+      const badge = document.createElement('button');
+      badge.type = 'button';
+      badge.className = 'game-badge' + (isPrompt ? ' prompt-badge' : '');
+      const label = document.createElement('span');
+      label.textContent = text;
+      const mode = document.createElement('span');
+      mode.className = 'badge-mode';
+      mode.textContent = '2D';
+      badge.appendChild(label);
+      badge.appendChild(mode);
+      return badge;
+    }
+
+    function updateBadgeMode(badge, obj) {
+      if (!badge || !obj) return;
+      const mode = badge.querySelector('.badge-mode');
+      const folded = obj.targetAnimT >= 0.5;
+      if (mode) mode.textContent = folded ? '3D' : '2D';
+      badge.title = lang === 'vi'
+        ? (folded ? 'Đang 3D — bấm để chuyển sang 2D' : 'Đang 2D — bấm để chuyển sang 3D')
+        : (folded ? '3D — click label to switch to 2D' : '2D — click label to switch to 3D');
+    }
+
+    function toggleBadgeMode(badge, obj) {
+      if (!obj) return;
+      const next = obj.targetAnimT >= 0.5 ? 0 : 1;
+      obj.reveal5s = false;
+      obj.autoSpin = false;
+      obj.targetQuat = null;
+      obj.setFoldTarget(next);
+      SFX.whoosh(next === 1);
+      updateBadgeMode(badge, obj);
+    }
+
     function clearGameObjects() {
       while (gameGroup.children.length > 0) gameGroup.remove(gameGroup.children[0]);
       if (gameState.promptObj) { gameState.promptObj.dispose(); gameState.promptObj = null; }
@@ -2382,9 +2431,12 @@
       gameState.promptObj = pObj;
 
       const overlay = document.getElementById('gameLabelsOverlay');
-      const pBadge = document.createElement('div');
-      pBadge.className = 'game-badge prompt-badge';
-      pBadge.textContent = I18N[lang].promptTag;
+      const pBadge = makeGameBadge(I18N[lang].promptTag, true);
+      updateBadgeMode(pBadge, pObj);
+      pBadge.addEventListener('click', ev => {
+        ev.preventDefault(); ev.stopPropagation();
+        toggleBadgeMode(pBadge, pObj);
+      });
       overlay.appendChild(pBadge);
       gameState.badges.push({ el: pBadge, worldPos: new THREE.Vector3(promptX, promptY - (isM1 ? 2.4 : 2.1), 0.1) });
 
@@ -2422,11 +2474,13 @@
         });
         obj.addTo(gameGroup);
 
-        const badge = document.createElement('button');
-        badge.className = 'game-badge';
-        badge.textContent = String.fromCharCode(65 + idx);
+        const badge = makeGameBadge(String.fromCharCode(65 + idx), false);
+        updateBadgeMode(badge, obj);
         const opt = { ...ro, obj, badge, found: false };
-        badge.addEventListener('click', () => handleGameChoice(opt));
+        badge.addEventListener('click', ev => {
+          ev.preventDefault(); ev.stopPropagation();
+          toggleBadgeMode(badge, obj);
+        });
         overlay.appendChild(badge);
         gameState.badges.push({ el: badge, worldPos: new THREE.Vector3(ox, oy - (isM1 ? 1.9 : 1.65), 0.1) });
         gameState.options.push(opt);
@@ -2469,6 +2523,7 @@
         opt.obj.reveal5s = false;
         opt.obj.autoSpin = false;
         opt.obj.setFoldTarget(gameConfig.mode === 'game1' ? 1 : 0);
+        updateBadgeMode(opt.badge, opt.obj);
         SFX.whoosh(gameConfig.mode === 'game1');
 
         if (gameState.required === 2) {
@@ -2810,21 +2865,26 @@
       const p = g.prompt;
       const pObj = createCubeFromState(p, gameGroup, true);
       gameState.promptObj = pObj;
-      const pBadge = document.createElement('div');
-      pBadge.className = 'game-badge prompt-badge';
-      pBadge.textContent = I18N[lang].promptTag;
+      const pBadge = makeGameBadge(I18N[lang].promptTag, true);
+      updateBadgeMode(pBadge, pObj);
+      pBadge.addEventListener('click', ev => {
+        ev.preventDefault(); ev.stopPropagation();
+        toggleBadgeMode(pBadge, pObj);
+      });
       overlay.appendChild(pBadge);
       gameState.badges.push({ el: pBadge, worldPos: new THREE.Vector3(p.worldX, p.worldY - (isM1 ? 2.4 : 2.1), 0.1) });
 
       (g.options || []).forEach((od, idx) => {
         const obj = createCubeFromState(od, gameGroup, true);
-        const badge = document.createElement('button');
-        badge.className = 'game-badge';
-        badge.textContent = String.fromCharCode(65 + idx);
+        const badge = makeGameBadge(String.fromCharCode(65 + idx), false);
+        updateBadgeMode(badge, obj);
         if (od.found) badge.classList.add('correct');
         if (od.wrong) { badge.classList.add('wrong'); markFacesWrong(obj); }
         const opt = { cells: od.cells, specs: od.specs, isCorrect: !!od.isCorrect, obj, badge, found: !!od.found, wrong: !!od.wrong };
-        badge.addEventListener('click', () => handleGameChoice(opt));
+        badge.addEventListener('click', ev => {
+          ev.preventDefault(); ev.stopPropagation();
+          toggleBadgeMode(badge, obj);
+        });
         overlay.appendChild(badge);
         gameState.badges.push({ el: badge, worldPos: new THREE.Vector3(od.worldX, od.worldY - (isM1 ? 1.9 : 1.65), 0.1) });
         gameState.options.push(opt);
