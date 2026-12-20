@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
@@ -184,6 +184,10 @@
         <button id="toolTemplates" class="tool-btn" data-tip-vi="Kho mẫu: Khối 3D & 11 Hình phẳng" data-tip-en="Templates: 3D Cube & 11 Valid Nets" data-key="N">
           <span>📐</span><span class="kbd">N</span>
         </button>
+        <button id="toolClearAll" class="tool-btn" data-tip-vi="Xoá tất cả nét vẽ & số trên khối" data-tip-en="Clear All Drawings & Numbers on Cube" data-key="C" aria-label="Clear all drawings">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
+          <span class="kbd">C</span>
+        </button>
       </div>
       <div class="w-px h-6 bg-slate-300/80 shrink-0"></div>
       <div id="colorSwatches" class="flex items-center gap-1"></div>
@@ -211,7 +215,7 @@
       <button id="btnSound" class="tool-btn" data-tip-vi="Bật / Tắt âm thanh" data-tip-en="Toggle Sound" data-key="M">
         <span id="iconSoundOn">🔊</span><span id="iconSoundOff" class="hidden">🔇</span>
       </button>
-      <button id="btnLang" class="h-8 px-2 rounded-lg font-extrabold text-xs hover:bg-slate-200/80 text-slate-800 cursor-pointer" data-tip-vi="Đổi ngôn ngữ (VI / EN)" data-tip-en="Switch Language (VI / EN)">VI</button>
+      <button id="btnLang" class="h-8 px-2 rounded-lg font-extrabold text-xs hover:bg-slate-200/80 text-slate-800 cursor-pointer" data-tip-vi="Đổi ngôn ngữ (VI / EN)" data-tip-en="Switch Language (VI / EN)">EN</button>
       <button id="btnHelp" class="tool-btn" data-tip-vi="Hướng dẫn & Phím tắt" data-tip-en="Help & Shortcuts" data-key="H">
         <span class="font-black text-base">?</span>
       </button>
@@ -398,7 +402,7 @@
     // =========================================================================
     // 1. I18N (VI / EN)
     // =========================================================================
-    let lang = 'vi';
+    let lang = 'en';
     const I18N = {
       vi: {
         gridNeed6: (n) => `${n}/6 ô (cần 6 ô liền nhau)`,
@@ -453,6 +457,7 @@
                 <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">L</kbd> Đường thẳng</div>
                 <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">T</kbd> Gõ chữ / số</div>
                 <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">N</kbd> Kho 11 mẫu</div>
+                <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">C</kbd> Xoá nét vẽ</div>
                 <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">F</kbd> Gấp / Hạ 3D</div>
                 <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">R</kbd> Tự xoay 3D</div>
                 <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">W</kbd> Di chuyển</div>
@@ -516,6 +521,7 @@
                 <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">L</kbd> Line</div>
                 <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">T</kbd> Text</div>
                 <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">N</kbd> 11 Templates</div>
+                <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">C</kbd> Clear Drawings</div>
                 <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">F</kbd> Fold / Unfold</div>
                 <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">R</kbd> Auto-Spin</div>
                 <div><kbd class="px-1.5 py-0.5 bg-white border rounded font-bold">W</kbd> Move</div>
@@ -1747,6 +1753,32 @@
     document.getElementById('toolLine').addEventListener('click', () => setActiveTool('line'));
     document.getElementById('toolText').addEventListener('click', () => setActiveTool('text'));
 
+    function resetFaceCanvas(fc) {
+      const ctx = fc.getContext('2d');
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, TEX_SIZE, TEX_SIZE);
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 10;
+      ctx.strokeRect(5, 5, TEX_SIZE - 10, TEX_SIZE - 10);
+      ctx.restore();
+    }
+    function clearObjectDrawings(obj) {
+      obj.faceCanvases.forEach(resetFaceCanvas);
+      obj.faceTextures.forEach(t => { t.needsUpdate = true; });
+    }
+    function clearAllDrawings() {
+      if (appMode !== 'studio') return;
+      const targets = selectedObj ? [selectedObj] : studioObjects.slice();
+      if (!targets.length) return;
+      targets.forEach(clearObjectDrawings);
+      document.getElementById('floatingTextInputWrap').classList.add('hidden');
+      pendingText = null;
+      SFX.pop();
+    }
+    document.getElementById('toolClearAll').addEventListener('click', clearAllDrawings);
+
     document.getElementById('brushSizeSlider').addEventListener('input', e => {
       brushSize = parseInt(e.target.value, 10);
       document.getElementById('brushSizeVal').textContent = brushSize;
@@ -2262,6 +2294,7 @@
       else if (k === 'l') setActiveTool('line');
       else if (k === 't') setActiveTool('text');
       else if (k === 'n') openTemplates();
+      else if (k === 'c') clearAllDrawings();
       else if (k === 'f') document.getElementById('ctxFold').click();
       else if (k === 'r') document.getElementById('ctxSpin').click();
       else if (k === 'w') document.getElementById('ctxMove').click();
