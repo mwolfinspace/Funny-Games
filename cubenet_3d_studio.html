@@ -107,7 +107,7 @@
     }
     .game-badge:hover { transform: translate(-50%, -50%) scale(1.1); border-color: #2563eb; color: #2563eb; }
     .game-badge.correct { background: #16a34a; border-color: #14532d; color: #ffffff; transform: translate(-50%, -50%) scale(1.08); }
-    .game-badge.wrong { background: #ef4444; border-color: #991b1b; color: #ffffff; animation: badgeShake 0.4s ease-in-out; }
+    .game-badge.wrong { background: #ef4444; border-color: #991b1b; color: #ffffff; animation: badgeShake 0.4s ease-in-out; pointer-events: none; }
     .game-badge.prompt-badge {
       background: #0f172a; color: #ffffff; border-color: #0f172a;
       font-size: 12px; letter-spacing: 0.05em; height: 30px; pointer-events: none;
@@ -1946,7 +1946,7 @@
     // =========================================================================
     const gameConfig = { mode: 'game1', diff: 'easy', choices: 4, timerSec: 0, rotate3D: true };
     const gameState = {
-      active: false, score: 0, correctCount: 0, wrongCount: 0, timeLeft: 0, timerId: null,
+      active: false, score: 0, correctCount: 0, wrongCount: 0, roundWrong: 0, timeLeft: 0, timerId: null,
       promptObj: null, options: [], required: 1, found: 0, badges: []
     };
 
@@ -2002,7 +2002,7 @@
     }
 
     function startGame() {
-      gameState.active = true; gameState.score = 0; gameState.correctCount = 0; gameState.wrongCount = 0;
+      gameState.active = true; gameState.score = 0; gameState.correctCount = 0; gameState.wrongCount = 0; gameState.roundWrong = 0;
       document.getElementById('hudScore').textContent = '0';
       document.getElementById('gameSetupOverlay').classList.add('hidden');
       document.getElementById('gameSummaryModal').classList.add('hidden');
@@ -2030,6 +2030,7 @@
     function buildGameRound() {
       clearGameObjects();
       gameState.found = 0;
+      gameState.roundWrong = 0;
       document.getElementById('btnNextRoundHUD').classList.add('hidden');
 
       const pats = PATTERNS.slice().sort(() => Math.random() - 0.5).slice(0, 6);
@@ -2125,8 +2126,32 @@
       });
     }
 
+    function markFacesWrong(obj) {
+      obj.faceCanvases.forEach(fc => {
+        const ctx = fc.getContext('2d');
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        const s = TEX_SIZE, m = s * 0.14;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+        ctx.lineWidth = s * 0.17;
+        ctx.beginPath();
+        ctx.moveTo(m, m); ctx.lineTo(s - m, s - m);
+        ctx.moveTo(s - m, m); ctx.lineTo(m, s - m);
+        ctx.stroke();
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = s * 0.10;
+        ctx.beginPath();
+        ctx.moveTo(m, m); ctx.lineTo(s - m, s - m);
+        ctx.moveTo(s - m, m); ctx.lineTo(m, s - m);
+        ctx.stroke();
+        ctx.restore();
+      });
+      obj.faceTextures.forEach(t => { t.needsUpdate = true; });
+    }
+
     function handleGameChoice(opt) {
-      if (!gameState.active || opt.found) return;
+      if (!gameState.active || opt.found || opt.wrong) return;
       if (opt.isCorrect) {
         opt.found = true;
         gameState.found++;
@@ -2153,20 +2178,17 @@
           SFX.validNet();
         }
       } else {
+        opt.wrong = true;
         gameState.wrongCount++;
-        if (gameConfig.timerSec > 0) {
-          gameState.score = Math.max(0, gameState.score - 5);
-          document.getElementById('hudScore').textContent = gameState.score;
-        }
+        gameState.roundWrong++;
+        const penalty = gameState.roundWrong * 2;
+        gameState.score = Math.max(0, gameState.score - penalty);
+        document.getElementById('hudScore').textContent = gameState.score;
         opt.badge.classList.add('wrong');
         opt.obj.overrideColor = 0xef4444;
         opt.obj.updateHighlights();
+        markFacesWrong(opt.obj);
         SFX.wrong();
-        setTimeout(() => {
-          opt.badge.classList.remove('wrong');
-          opt.obj.overrideColor = null;
-          opt.obj.updateHighlights();
-        }, 480);
       }
     }
 
