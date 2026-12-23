@@ -414,14 +414,14 @@
       font-family: inherit;
     }
 
-    .bank-card:hover:not(.is-given):not(.is-solved) {
+    .bank-card:hover:not(.is-given):not(.is-solved):not(.is-wrong) {
       transform: translateY(-2px) scale(1.03);
       border-color: var(--accent-blue);
       box-shadow: 0 6px 14px rgba(30, 166, 224, 0.28);
       z-index: 5;
     }
 
-    .bank-card:active:not(.is-given):not(.is-solved) {
+    .bank-card:active:not(.is-given):not(.is-solved):not(.is-wrong) {
       transform: scale(0.96);
     }
 
@@ -451,6 +451,30 @@
     }
     .bank-card.is-solved .card-art {
       background: var(--accent-green-light);
+    }
+
+    .bank-card.is-wrong {
+      opacity: 0.62;
+      background: #fee2e2;
+      border-color: var(--accent-red);
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+    .bank-card.is-wrong .card-num-tab {
+      background: var(--accent-red);
+    }
+    .bank-card.is-wrong .card-art {
+      background: #fef2f2;
+    }
+    .framed-card.is-wrong {
+      border-color: var(--accent-red);
+      box-shadow: 0 0 0 3px rgba(237, 28, 36, 0.35);
+    }
+    .framed-card.is-wrong .card-num-tab {
+      background: var(--accent-red);
+    }
+    .framed-card.is-wrong .card-art {
+      background: #fef2f2;
     }
 
     .bank-card.is-selected {
@@ -693,6 +717,11 @@
       background: #e0e7ff;
       border-color: #6366f1;
       color: #3730a3;
+    }
+    .m1-connector.wrong {
+      background: #fee2e2;
+      border-color: var(--accent-red);
+      color: #991b1b;
     }
 
     .empty-slot-frame {
@@ -2280,6 +2309,7 @@
       m1ActiveRule: null,
       m1PausedForExplain: false,
       m1ShowExplainDetail: false,
+      m1WrongCard: null,
 
       // Mode 2
       m2Puzzle: null,
@@ -2289,6 +2319,7 @@
       m2PausedForExplain: false,
       m2ShowRuleDetail: false,
       m2LastCrossRule: null,
+      m2Wrong: null, // { cardId, slotIdx }
 
       isAnimating: false
     };
@@ -2444,6 +2475,7 @@
         state.m1ActiveRule = null;
         state.m1PausedForExplain = false;
         state.m1ShowExplainDetail = false;
+        state.m1WrongCard = null;
       } else {
         state.m2Puzzle = MODE2_PUZZLES[state.puzzleIdx];
         state.m2Slots = [null, null];
@@ -2452,6 +2484,7 @@
         state.m2PausedForExplain = false;
         state.m2ShowRuleDetail = false;
         state.m2LastCrossRule = null;
+        state.m2Wrong = null;
       }
 
       startTimer();
@@ -2534,6 +2567,7 @@
 
     function toggleHint() {
       if (state.viewingHistoryIdx !== null) return;
+      if (state.m1WrongCard || state.m2Wrong) return;
       if ((state.mode === 1 && state.m1PausedForExplain) || (state.mode === 2 && state.m2PausedForExplain)) return;
       playSFX('click');
       state.hintActive = !state.hintActive;
@@ -2718,23 +2752,27 @@
         let isGiven = false;
         let isSolved = false;
         let isSelected = false;
+        let isWrong = false;
 
         if (state.mode === 1) {
           isGiven = cardId === state.m1Target;
           isSolved = state.m1History.some(h => h.partnerId === cardId);
           isSelected = state.m1ActivePartner === cardId;
+          isWrong = state.m1WrongCard === cardId;
         } else {
           isGiven = state.m2Puzzle.given.includes(cardId);
           isSolved = state.m2History.some(h => h.pair[0] === cardId || h.pair[1] === cardId);
           isSelected = state.m2Slots.includes(cardId);
+          isWrong = !!state.m2Wrong && state.m2Wrong.cardId === cardId;
         }
 
         if (isGiven) { el.classList.add('is-given'); mark = '★'; }
         else if (isSolved) { el.classList.add('is-solved'); mark = '✓'; }
+        else if (isWrong) { el.classList.add('is-wrong'); mark = '✗'; }
         else if (isSelected) { el.classList.add('is-selected'); }
         else if (hintedSet.has(cardId)) { el.classList.add('is-hinted'); }
 
-        el.draggable = !isGiven && !isSolved && state.viewingHistoryIdx === null;
+        el.draggable = !isGiven && !isSolved && !isWrong && state.viewingHistoryIdx === null;
         el.innerHTML = `
           <div class="card-num-tab">${cardId}${mark ? `<span class="tab-mark">${mark}</span>` : ''}</div>
           <div class="card-art">${renderCardSVG(cardId)}</div>
@@ -2753,15 +2791,20 @@
     function renderMode1Stage() {
       const stage = document.getElementById('board-stage');
       const isReplay = state.viewingHistoryIdx !== null;
-      const partnerId = isReplay ? state.m1History[state.viewingHistoryIdx].partnerId : state.m1ActivePartner;
-      const connClass = isReplay ? 'replay' : (partnerId ? 'matched' : '');
-      const connLabel = isReplay ? '📜 ↔' : (partnerId ? '✓ ↔' : '↕');
+      const wrongId = !isReplay ? state.m1WrongCard : null;
+      const partnerId = isReplay ? state.m1History[state.viewingHistoryIdx].partnerId : (state.m1ActivePartner || wrongId);
+      const connClass = isReplay ? 'replay' : (state.m1ActivePartner ? 'matched' : (wrongId ? 'wrong' : ''));
+      const connLabel = isReplay ? '📜 ↔' : (state.m1ActivePartner ? '✓ ↔' : (wrongId ? '✗ ↔' : '↕'));
 
       stage.innerHTML = `
         <div class="m1-stack">
           ${framedCardHTML(state.m1Target, { mark: '★' })}
           <div class="m1-connector ${connClass}">${connLabel}</div>
-          ${partnerId
+          ${wrongId
+            ? `<div id="m1-drop-slot" onclick="returnMode1Wrong()" style="cursor:pointer;">
+                 ${framedCardHTML(wrongId, { mark: '✗', className: 'is-wrong' })}
+               </div>`
+            : partnerId
             ? framedCardHTML(partnerId, { mark: isReplay ? '↺' : '✓' })
             : `<div class="empty-slot-frame ${state.hintActive ? 'hint-slot' : 'active-target'}" id="m1-drop-slot">
                  <div class="slot-tab-ghost"></div>
@@ -2772,7 +2815,7 @@
       `;
 
       const drop = document.getElementById('m1-drop-slot');
-      if (drop) bindDropZone(drop, (cid) => {
+      if (drop && !wrongId) bindDropZone(drop, (cid) => {
         const el = document.getElementById('bank-card-' + cid);
         if (el) handleBankCardClick(cid, el);
       });
@@ -2782,7 +2825,13 @@
       const stage = document.getElementById('board-stage');
       const isReplay = state.viewingHistoryIdx !== null;
       const [gA, gB] = state.m2Puzzle.given;
-      const [u0, u1] = isReplay ? state.m2History[state.viewingHistoryIdx].pair : state.m2Slots;
+      const wrong = !isReplay ? state.m2Wrong : null;
+      const [u0, u1] = isReplay
+        ? state.m2History[state.viewingHistoryIdx].pair
+        : [
+            wrong && wrong.slotIdx === 0 ? wrong.cardId : state.m2Slots[0],
+            wrong && wrong.slotIdx === 1 ? wrong.cardId : state.m2Slots[1]
+          ];
       const isH = state.orientation === 'H';
 
       const cells = isH
@@ -2801,11 +2850,18 @@
 
       const renderCell = (c) => {
         if (c.card) {
-          return `<div id="m2-cell-${c.pos}" ${c.type === 'user' && !isReplay ? `onclick="selectMode2Slot(${c.slotIdx})" style="cursor:pointer;"` : ''}>
-            ${framedCardHTML(c.card, { mark: c.type === 'given' ? '★' : (isReplay ? '↺' : ''), corner: c.pos })}
+          const isWrongCell = !!wrong && c.type === 'user' && c.slotIdx === wrong.slotIdx;
+          const clickAttr = c.type === 'user' && !isReplay
+            ? (isWrongCell
+                ? `onclick="returnMode2Wrong()" style="cursor:pointer;"`
+                : `onclick="selectMode2Slot(${c.slotIdx})" style="cursor:pointer;"`)
+            : '';
+          const mark = c.type === 'given' ? '★' : (isReplay ? '↺' : (isWrongCell ? '✗' : ''));
+          return `<div id="m2-cell-${c.pos}" ${clickAttr}>
+            ${framedCardHTML(c.card, { mark, corner: c.pos, className: isWrongCell ? 'is-wrong' : '' })}
           </div>`;
         }
-        const isTarget = !isReplay && !state.m2PausedForExplain && state.m2ActiveSlotIdx === c.slotIdx;
+        const isTarget = !isReplay && !state.m2PausedForExplain && !wrong && state.m2ActiveSlotIdx === c.slotIdx;
         const cls = ['empty-slot-frame'];
         if (isTarget) cls.push(state.hintActive ? 'hint-slot' : 'active-target');
         return `
@@ -2830,7 +2886,7 @@
         </div>
       `;
 
-      if (!isReplay && !state.m2PausedForExplain) {
+      if (!isReplay && !state.m2PausedForExplain && !wrong) {
         cells.forEach(c => {
           if (c.type === 'user' && !c.card) {
             const el = document.getElementById('m2-cell-' + c.pos);
@@ -2987,7 +3043,7 @@
     /*************************************************************************
      * 12. INTERACTIONS & FLYING CARD ANIMATIONS
      *************************************************************************/
-    function animateFlyCard(cardId, fromEl, toEl, isWrong, onComplete) {
+    function animateFlyCard(cardId, fromEl, toEl, isWrong, onComplete, stayWrong) {
       state.isAnimating = true;
       const fr = fromEl.getBoundingClientRect();
       const tr = toEl.getBoundingClientRect();
@@ -3013,6 +3069,14 @@
           clone.remove();
           state.isAnimating = false;
           if (onComplete) onComplete();
+        } else if (stayWrong) {
+          clone.classList.add('shake-wrong');
+          setTimeout(() => {
+            clone.classList.remove('shake-wrong');
+            clone.remove();
+            state.isAnimating = false;
+            if (onComplete) onComplete();
+          }, 340);
         } else {
           clone.classList.add('shake-wrong');
           setTimeout(() => {
@@ -3030,6 +3094,8 @@
 
     function handleBankCardClick(cardId, cardEl) {
       if (state.isAnimating || state.viewingHistoryIdx !== null) return;
+      if (state.mode === 1 && state.m1WrongCard) return;
+      if (state.mode === 2 && state.m2Wrong) return;
       const t = I18N[state.lang];
 
       if (state.mode === 1) {
@@ -3062,7 +3128,10 @@
         } else {
           playSFX('wrong');
           showToast(t.wrongToast, 'error');
-          animateFlyCard(cardId, cardEl, dropSlot, true);
+          animateFlyCard(cardId, cardEl, dropSlot, true, () => {
+            state.m1WrongCard = cardId;
+            renderAll();
+          }, true);
         }
       } else {
         if (state.m2PausedForExplain) return;
@@ -3102,7 +3171,10 @@
             const okReversed = unsolved.some(([x, y]) => (slotIdx === 0 ? y === cardId : x === cardId));
             playSFX('wrong');
             showToast(okReversed ? t.alignToast : t.wrongToast, okReversed ? 'amber' : 'error');
-            animateFlyCard(cardId, cardEl, targetEl, true);
+            animateFlyCard(cardId, cardEl, targetEl, true, () => {
+              state.m2Wrong = { cardId, slotIdx };
+              renderAll();
+            }, true);
           }
         } else {
           const pairA = slotIdx === 0 ? cardId : otherCard;
@@ -3137,10 +3209,45 @@
             const reversed = unsolved.some(([x, y]) => x === pairB && y === pairA);
             playSFX('wrong');
             showToast(reversed ? t.alignToast : t.wrongToast, reversed ? 'amber' : 'error');
-            animateFlyCard(cardId, cardEl, targetEl, true);
+            animateFlyCard(cardId, cardEl, targetEl, true, () => {
+              state.m2Wrong = { cardId, slotIdx };
+              renderAll();
+            }, true);
           }
         }
       }
+    }
+
+    function returnMode1Wrong() {
+      if (state.isAnimating || state.viewingHistoryIdx !== null) return;
+      if (!state.m1WrongCard) return;
+      const cid = state.m1WrongCard;
+      const fromEl = document.getElementById('m1-drop-slot');
+      const toEl = document.getElementById('bank-card-' + cid);
+      playSFX('click');
+      const clear = () => {
+        state.m1WrongCard = null;
+        renderAll();
+      };
+      if (fromEl && toEl) animateFlyCard(cid, fromEl, toEl, false, clear);
+      else clear();
+    }
+
+    function returnMode2Wrong() {
+      if (state.isAnimating || state.viewingHistoryIdx !== null) return;
+      if (!state.m2Wrong) return;
+      const { cardId, slotIdx } = state.m2Wrong;
+      const pos = state.orientation === 'H' ? (slotIdx === 0 ? 3 : 4) : (slotIdx === 0 ? 2 : 4);
+      const fromEl = document.getElementById('m2-cell-' + pos);
+      const toEl = document.getElementById('bank-card-' + cardId);
+      playSFX('click');
+      const clear = () => {
+        state.m2Wrong = null;
+        state.m2ActiveSlotIdx = slotIdx;
+        renderAll();
+      };
+      if (fromEl && toEl) animateFlyCard(cardId, fromEl, toEl, false, clear);
+      else clear();
     }
 
     function continueMode1() {
@@ -3160,7 +3267,7 @@
     }
 
     function selectMode2Slot(idx) {
-      if (state.m2PausedForExplain || state.viewingHistoryIdx !== null) return;
+      if (state.m2PausedForExplain || state.viewingHistoryIdx !== null || state.m2Wrong) return;
       playSFX('click');
       state.m2ActiveSlotIdx = idx;
       renderAll();
