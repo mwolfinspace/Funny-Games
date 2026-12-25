@@ -2278,12 +2278,20 @@
 
               bottomEdge = Math.max(bottomEdge, oy + tS + (tiling.deficits.length ? 46 : 36));
             }
-            curX += showCount * (tS + 14) + 12;
+            // Digit > 3 is shown as one grid with an explicit ×digit multiplier badge.
+            if (showCount === 1 && dg.digit > 1) {
+              const xb = svgEl("text", {
+                x: curX + tS + 10, y: START_Y + tS / 2 + 8,
+                fill: dg.color, "font-family": "var(--font-mono)", "font-size": 22, "font-weight": 900
+              }, g1);
+              xb.textContent = `×${dg.digit}`;
+            }
+            curX += showCount * (tS + 14) + 12 + (dg.digit > 3 ? 42 : 0);
           } else if (dg.power === 1 || dg.power === 0) {
             // 10s (1x10 vertical strips) & 1s (1xa0 vertical strip)
+            // Tens digit N draws N strips (1..9 columns); 10 tens become a hundred table.
             const countH = dg.power === 1 ? 10 : dg.digit;
-            const numStrips = dg.power === 1 ? Math.min(dg.digit, 4) : 1;
-            const multPerStrip = dg.power === 1 && dg.digit > 4 ? dg.digit / numStrips : 1;
+            const numStrips = dg.power === 1 ? Math.min(dg.digit, 9) : 1;
 
             // Check if balanced mode uses negative deficit on 10s
             const useDeficit = dg.power === 1 && state.balanced && w < 0;
@@ -2329,17 +2337,6 @@
               }
 
               bottomEdge = Math.max(bottomEdge, oy + (countH + deficitCount) * CELL + 34);
-            }
-
-            // If digit > 4 for 10s, add remaining leftover tokens logically
-            if (dg.power === 1 && dg.digit > 4) {
-              const extraStrips = dg.digit - 4;
-              const perStripLeft = useDeficit ? -deficitCount : (10 % d);
-              for (let s = 0; s < extraStrips; s++) {
-                for (let k = 0; k < Math.abs(perStripLeft); k++) {
-                  rawLeftTokens.push({ x: curX + 20, y: START_Y + 80, color: dg.color, sign: perStripLeft > 0 ? 1 : -1 });
-                }
-              }
             }
 
             if (countH % d === 0 && !useDeficit) {
