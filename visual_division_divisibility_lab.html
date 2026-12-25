@@ -3228,10 +3228,38 @@
         return `visual-division-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.svg`;
       }
 
+      function computeVisibleContentBounds() {
+        const svgRect = stageSvg.getBoundingClientRect();
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        const isVisible = (el) => {
+          let n = el;
+          while (n && n !== cameraGroup) {
+            if (n.style && n.style.display === "none") return false;
+            const cs = getComputedStyle(n);
+            if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) <= 0.01) return false;
+            n = n.parentElement;
+          }
+          return true;
+        };
+        cameraGroup.querySelectorAll("rect,circle,ellipse,line,path,polyline,polygon,text,image,use").forEach(el => {
+          if (el.closest("defs")) return;
+          if (!isVisible(el)) return;
+          const r = el.getBoundingClientRect();
+          if (r.width <= 0 && r.height <= 0) return;
+          minX = Math.min(minX, r.left - svgRect.left);
+          minY = Math.min(minY, r.top - svgRect.top);
+          maxX = Math.max(maxX, r.right - svgRect.left);
+          maxY = Math.max(maxY, r.bottom - svgRect.top);
+        });
+        if (!isFinite(minX)) return null;
+        return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+      }
+
       function buildExportSvgString() {
         const rect = middleZone.getBoundingClientRect();
         const vw = Math.max(1, Math.round(rect.width));
         const vh = Math.max(1, Math.round(rect.height));
+        const bounds = computeVisibleContentBounds();
         const clone = stageSvg.cloneNode(true);
         clone.removeAttribute("id");
         const bg = clone.querySelector("#gridBgRect");
@@ -3251,9 +3279,14 @@
           }
         }
         clone.setAttribute("xmlns", SVG_NS);
-        clone.setAttribute("viewBox", `0 0 ${vw} ${vh}`);
-        clone.setAttribute("width", String(vw));
-        clone.setAttribute("height", String(vh));
+        // Safe 2mm padding around visible content (96 CSS px per inch).
+        const padPx = (2 / 25.4) * 96;
+        const vb = bounds
+          ? { x: bounds.x - padPx, y: bounds.y - padPx, w: bounds.w + padPx * 2, h: bounds.h + padPx * 2 }
+          : { x: 0, y: 0, w: vw, h: vh };
+        clone.setAttribute("viewBox", `${vb.x.toFixed(2)} ${vb.y.toFixed(2)} ${vb.w.toFixed(2)} ${vb.h.toFixed(2)}`);
+        clone.setAttribute("width", `${(vb.w * 25.4 / 96).toFixed(2)}mm`);
+        clone.setAttribute("height", `${(vb.h * 25.4 / 96).toFixed(2)}mm`);
         clone.setAttribute("preserveAspectRatio", "xMidYMid meet");
         return new XMLSerializer().serializeToString(clone);
       }
