@@ -3255,6 +3255,84 @@
         return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
       }
 
+      function sanitizeExportClone(clone) {
+        // 1) Convert animated curve strokes into plain static geometry (no pathLength / dash tricks).
+        const liveCurves = Array.from(cameraGroup.querySelectorAll("path[pathLength]"));
+        const cloneCurves = Array.from(clone.querySelectorAll("path[pathLength]"));
+        cloneCurves.forEach((cp, i) => {
+          const lp = liveCurves[i];
+          const op = parseFloat(cp.getAttribute("opacity") ?? "1");
+          const offsetPct = parseFloat(cp.getAttribute("stroke-dashoffset") || "0");
+          const progress = clamp(1 - offsetPct / 100, 0, 1);
+          cp.removeAttribute("pathLength");
+          if (op <= 0.001 || progress <= 0.001) {
+            cp.removeAttribute("stroke-dasharray");
+            cp.removeAttribute("stroke-dashoffset");
+            return;
+          }
+          if (progress >= 0.999) {
+            cp.removeAttribute("stroke-dasharray");
+            cp.removeAttribute("stroke-dashoffset");
+            return;
+          }
+          const total = lp && lp.getTotalLength ? lp.getTotalLength() : 0;
+          const stroke = cp.getAttribute("stroke") || "#e11d48";
+          const sw = cp.getAttribute("stroke-width") || "1.5";
+          const linecap = cp.getAttribute("stroke-linecap") || "round";
+          const linejoin = cp.getAttribute("stroke-linejoin") || "round";
+          cp.removeAttribute("stroke-dasharray");
+          cp.removeAttribute("stroke-dashoffset");
+          cp.setAttribute("stroke", "none");
+          if (total > 0 && lp.getPointAtLength) {
+            const drawn = total * progress;
+            const steps = Math.max(2, Math.ceil(drawn / 2));
+            const pts = [];
+            for (let s = 0; s <= steps; s++) {
+              const pt = lp.getPointAtLength(drawn * s / steps);
+              pts.push(`${pt.x.toFixed(2)},${pt.y.toFixed(2)}`);
+            }
+            const pl = document.createElementNS(SVG_NS, "polyline");
+            pl.setAttribute("points", pts.join(" "));
+            pl.setAttribute("fill", "none");
+            pl.setAttribute("stroke", stroke);
+            pl.setAttribute("stroke-width", sw);
+            pl.setAttribute("stroke-linecap", linecap);
+            pl.setAttribute("stroke-linejoin", linejoin);
+            cp.parentNode.insertBefore(pl, cp.nextSibling);
+          }
+        });
+
+        // 2) Strip filters / defs (unsupported or inconsistent in Typst, Word, PowerPoint).
+        clone.querySelectorAll("defs").forEach(el => el.remove());
+        clone.querySelectorAll("[filter]").forEach(el => el.removeAttribute("filter"));
+
+        // 3) Remove invisible elements so other renderers do not reveal them.
+        const isHidden = (el) => {
+          let n = el;
+          while (n && n !== clone) {
+            const st = n.getAttribute && n.getAttribute("style");
+            if (st && /display\s*:\s*none/i.test(st)) return true;
+            if (st) {
+              const m = st.match(/opacity\s*:\s*([\d.]+)/i);
+              if (m && parseFloat(m[1]) <= 0.001) return true;
+            }
+            const op = n.getAttribute && n.getAttribute("opacity");
+            if (op !== null && parseFloat(op) <= 0.001) return true;
+            n = n.parentNode;
+          }
+          return false;
+        };
+        Array.from(clone.querySelectorAll("*")).forEach(el => {
+          if (el.parentNode && isHidden(el)) el.remove();
+        });
+
+        // 4) Drop class/id attributes (no external CSS needed in standalone SVG).
+        Array.from(clone.querySelectorAll("*")).forEach(el => {
+          el.removeAttribute("class");
+          el.removeAttribute("id");
+        });
+      }
+
       function buildExportSvgString() {
         const rect = middleZone.getBoundingClientRect();
         const vw = Math.max(1, Math.round(rect.width));
@@ -3264,6 +3342,7 @@
         clone.removeAttribute("id");
         const bg = clone.querySelector("#gridBgRect");
         if (bg) bg.remove();
+        sanitizeExportClone(clone);
 
         const rootStyle = getComputedStyle(document.documentElement);
         const resolveVars = str => str.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*([^)]+))?\)/g, (_, name, fallback) => {
