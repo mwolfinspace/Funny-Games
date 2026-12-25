@@ -198,6 +198,39 @@
     .ibtn.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
     .ibtn.primary { background: var(--accent); border-color: var(--accent); color: #ffffff; }
     .ibtn.dimmed { opacity: 0.52; }
+    a.ibtn { text-decoration: none; }
+    .export-preview-wrap {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 180px;
+      max-height: 64vh;
+      overflow: auto;
+      background-color: #f1f5f9;
+      background-image:
+        linear-gradient(45deg, #cbd5e1 25%, transparent 25%),
+        linear-gradient(-45deg, #cbd5e1 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #cbd5e1 75%),
+        linear-gradient(-45deg, transparent 75%, #cbd5e1 75%);
+      background-size: 18px 18px;
+      background-position: 0 0, 0 9px, 9px -9px, -9px 0;
+    }
+    .export-preview-wrap svg { max-width: 100%; max-height: 60vh; width: auto; height: auto; display: block; }
+    .export-meta { font-size: 12px; color: var(--text-muted); margin-bottom: 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .export-meta code { font-family: var(--font-mono); background: var(--bg-subtle); padding: 2px 6px; border-radius: 5px; color: var(--text-main); }
+    .export-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+    .export-btn {
+      display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 16px;
+      border-radius: var(--radius-sm); border: 1px solid transparent; cursor: pointer;
+      font-size: 13px; font-weight: 800; font-family: var(--font-sans);
+    }
+    .export-btn.primary { background: var(--accent); color: #fff; }
+    .export-btn.primary:hover { filter: brightness(1.08); }
+    .export-btn.soft { background: var(--bg-subtle); border-color: var(--border); color: var(--text-main); }
+    .export-btn.soft:hover { background: var(--bg-hover); }
 
     .ibtn.explain-btn {
       background: linear-gradient(135deg, #2563eb, #7c3aed);
@@ -792,6 +825,9 @@
     <header class="top-bar">
       <!-- Left: Presets, Random, 3-Mode Switcher, Explain (EN/VI) -->
       <div class="bar-group">
+        <a class="ibtn" id="btnHome" href="index.html" title="Back to Home" aria-label="Back to Home">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><line x1="10" y1="20" x2="10" y2="15"/><line x1="14" y1="20" x2="14" y2="15"/></svg>
+        </a>
         <div style="position: relative;">
           <button class="ibtn" id="btnPresets" title="Presets">
             <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/><line x1="7" y1="17" x2="11" y2="17"/></svg>
@@ -896,6 +932,10 @@
         <button class="ibtn" id="btnSpeed" title="Cycle Speed (0.5x - 3x)">
           <svg class="ico ico-sm" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
           <span class="speed-pill" id="speedText">1×</span>
+        </button>
+
+        <button class="ibtn" id="btnExport" title="Export Current View as SVG [X]">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M12 3v12"/><polyline points="7 8 12 3 17 8"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
         </button>
 
         <button class="ibtn" id="btnHelp" title="Help, Color Legend &amp; Shortcuts [H / ?]">
@@ -1043,8 +1083,32 @@
           <tr><td><span class="kbd">E</span></td><td>Open / Close Bilingual Explain (EN / VI)</td></tr>
           <tr><td><span class="kbd">R</span> / <span class="kbd">Enter</span></td><td>Replay / Start Calculation</td></tr>
           <tr><td><span class="kbd">+</span> / <span class="kbd">-</span> / <span class="kbd">0</span></td><td>Zoom In / Zoom Out / Fit View</td></tr>
-          <tr><td><span class="kbd">T</span> / <span class="kbd">H</span> / <span class="kbd">?</span> / <span class="kbd">Esc</span></td><td>Cycle Theme / Help / Close Popups</td></tr>
+          <tr><td><span class="kbd">T</span> / <span class="kbd">H</span> / <span class="kbd">?</span> / <span class="kbd">X</span> / <span class="kbd">Esc</span></td><td>Cycle Theme / Help / Export SVG / Close Popups</td></tr>
         </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== EXPORT SVG PREVIEW MODAL ==================== -->
+  <div class="modal-backdrop" id="modalExport">
+    <div class="modal-card" style="max-width:900px;">
+      <div class="modal-header">
+        <div class="modal-title">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M12 3v12"/><polyline points="7 8 12 3 17 8"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+          <span>Export SVG Preview</span>
+        </div>
+        <button class="ibtn" id="btnCloseExport" title="Close [Esc]">
+          <svg class="ico" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="export-meta">
+        <span>Transparent background · Current on-screen view</span>
+        <code id="exportFileName"></code>
+      </div>
+      <div class="export-preview-wrap" id="exportPreview"></div>
+      <div class="export-actions">
+        <button class="export-btn soft" id="btnCancelExport" type="button">Close</button>
+        <button class="export-btn primary" id="btnDownloadSvg" type="button">Download SVG</button>
       </div>
     </div>
   </div>
@@ -1122,6 +1186,13 @@
       const btnSpeed = document.getElementById("btnSpeed");
       const speedText = document.getElementById("speedText");
       const btnHelp = document.getElementById("btnHelp");
+      const btnExport = document.getElementById("btnExport");
+      const modalExport = document.getElementById("modalExport");
+      const exportPreview = document.getElementById("exportPreview");
+      const exportFileName = document.getElementById("exportFileName");
+      const btnDownloadSvg = document.getElementById("btnDownloadSvg");
+      const btnCloseExport = document.getElementById("btnCloseExport");
+      const btnCancelExport = document.getElementById("btnCancelExport");
 
       const modalExplain = document.getElementById("modalExplain");
       const explainBody = document.getElementById("explainBody");
@@ -3147,6 +3218,79 @@
         popAdjust.classList.remove("open");
       }
 
+      // ---------- SVG EXPORT (TRANSPARENT, CURRENT VIEW) ----------
+      let pendingExportSvg = "";
+      let pendingExportName = "";
+
+      function exportTimestampName() {
+        const d = new Date();
+        const p = n => String(n).padStart(2, "0");
+        return `visual-division-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.svg`;
+      }
+
+      function buildExportSvgString() {
+        const rect = middleZone.getBoundingClientRect();
+        const vw = Math.max(1, Math.round(rect.width));
+        const vh = Math.max(1, Math.round(rect.height));
+        const clone = stageSvg.cloneNode(true);
+        clone.removeAttribute("id");
+        const bg = clone.querySelector("#gridBgRect");
+        if (bg) bg.remove();
+
+        const rootStyle = getComputedStyle(document.documentElement);
+        const resolveVars = str => str.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*([^)]+))?\)/g, (_, name, fallback) => {
+          const val = rootStyle.getPropertyValue(name).trim();
+          return val || (fallback ? fallback.trim() : "");
+        });
+        const all = [clone, ...clone.querySelectorAll("*")];
+        for (const el of all) {
+          for (const attr of Array.from(el.attributes)) {
+            if (attr.value.includes("var(")) {
+              el.setAttribute(attr.name, resolveVars(attr.value));
+            }
+          }
+        }
+        clone.setAttribute("xmlns", SVG_NS);
+        clone.setAttribute("viewBox", `0 0 ${vw} ${vh}`);
+        clone.setAttribute("width", String(vw));
+        clone.setAttribute("height", String(vh));
+        clone.setAttribute("preserveAspectRatio", "xMidYMid meet");
+        return new XMLSerializer().serializeToString(clone);
+      }
+
+      function openExportPreview() {
+        if (state.playing) {
+          state.playing = false;
+          updateUIControls();
+        }
+        renderAtTime(state.time);
+        applyCameraTransform();
+        pendingExportName = exportTimestampName();
+        pendingExportSvg = buildExportSvgString();
+        exportFileName.textContent = pendingExportName;
+        exportPreview.innerHTML = pendingExportSvg;
+        modalExport.classList.add("open");
+      }
+
+      function closeExportPreview() {
+        modalExport.classList.remove("open");
+      }
+
+      function downloadExportSvg() {
+        if (!pendingExportSvg) return;
+        const svgDoc = `<?xml version="1.0" encoding="UTF-8"?>\n${pendingExportSvg}`;
+        const blob = new Blob([svgDoc], { type: "image/svg+xml;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = pendingExportName || exportTimestampName();
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast(`Exported ${a.download}`);
+      }
+
       // ---------- ACTIONS ----------
       function startCalculation() {
         closePopups();
@@ -3301,6 +3445,12 @@
       document.getElementById("btnCloseHelp").addEventListener("click", () => modalHelp.classList.remove("open"));
       modalHelp.addEventListener("click", e => { if (e.target === modalHelp) modalHelp.classList.remove("open"); });
 
+      btnExport.addEventListener("click", () => { closePopups(); openExportPreview(); });
+      btnCloseExport.addEventListener("click", closeExportPreview);
+      btnCancelExport.addEventListener("click", closeExportPreview);
+      btnDownloadSvg.addEventListener("click", downloadExportSvg);
+      modalExport.addEventListener("click", e => { if (e.target === modalExport) closeExportPreview(); });
+
       btnReset.addEventListener("click", () => {
         closePopups();
         state.playing = false; state.loopMode = "off"; state.time = 0; state.lastAutoStage = 0;
@@ -3430,10 +3580,12 @@
         else if (k === "0") btnZoomFit.click();
         else if (k === "t" || k === "T") btnTheme.click();
         else if (k === "h" || k === "H" || k === "?") modalHelp.classList.toggle("open");
+        else if (k === "x" || k === "X") { if (modalExport.classList.contains("open")) closeExportPreview(); else openExportPreview(); }
         else if (k === "Enter") startCalculation();
         else if (k === "Escape") {
           modalExplain.classList.remove("open");
           modalHelp.classList.remove("open");
+          modalExport.classList.remove("open");
           closePopups();
         }
       });
