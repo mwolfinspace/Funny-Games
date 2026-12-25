@@ -2221,72 +2221,144 @@
           const w = placeWeight(dg.power, d, state.balanced);
           const startX = curX;
 
-          if (dg.power === 2) {
-            // 100s: 10x10 square tables (up to 3 side-by-side, or 1 grid + ×digit badge if > 3)
+          if (dg.power >= 2) {
+            // 100s and larger: stacked planes (one per digit layer, max 9), same outer size.
+            // Hundreds use 10x10 cells; larger places use denser cell meshes so cells get smaller.
             const tS = 10 * CELL;
-            const showCount = dg.digit <= 3 ? dg.digit : 1;
-            const tiling = get10x10Tiling(d, state.balanced);
+            const layers = Math.min(dg.digit, 9);
+            const offX = 14, offY = 16;
+            const stackW = tS + (layers - 1) * offX;
+            const stackH = tS + (layers - 1) * offY;
+            const stackCenterX = curX + stackW / 2;
+            const netCard = dg.digit * w;
 
-            for (let b = 0; b < showCount; b++) {
-              const ox = curX + b * (tS + 14);
-              const oy = START_Y;
-              const rects = {};
-              for (let r = 0; r < 10; r++) {
-                for (let c = 0; c < 10; c++) {
-                  rects[`${c},${r}`] = svgEl("rect", {
+            if (dg.power === 2) {
+              const tiling = get10x10Tiling(d, state.balanced);
+              for (let b = layers - 1; b >= 0; b--) {
+                const ox = curX + b * offX;
+                const oy = START_Y + (layers - 1 - b) * offY;
+                const rects = {};
+                for (let r = 0; r < 10; r++) {
+                  for (let c = 0; c < 10; c++) {
+                    rects[`${c},${r}`] = svgEl("rect", {
+                      x: ox + c * CELL, y: oy + r * CELL, width: CELL, height: CELL,
+                      fill: dg.color, "fill-opacity": 0.78, stroke: "var(--cell-stroke)", "stroke-width": 0.8
+                    }, g1);
+                  }
+                }
+                svgEl("rect", { x: ox, y: oy, width: tS, height: tS, fill: "none", stroke: dg.color, "stroke-width": 2 }, g1);
+
+                // Hollow deficit cells (e.g. ÷6 balanced)
+                tiling.deficits.forEach(([c, r]) => {
+                  const defG = svgEl("g", { opacity: 0 }, g2);
+                  svgEl("rect", {
                     x: ox + c * CELL, y: oy + r * CELL, width: CELL, height: CELL,
-                    fill: dg.color, "fill-opacity": 0.78, stroke: "var(--cell-stroke)", "stroke-width": 0.8
-                  }, g1);
-                }
-              }
-              svgEl("rect", { x: ox, y: oy, width: tS, height: tS, fill: "none", stroke: dg.color, "stroke-width": 2 }, g1);
+                    fill: "var(--deficit-fill)", stroke: "var(--deficit-stroke)", "stroke-width": 1.4, "stroke-dasharray": "3 2"
+                  }, defG);
+                  scene.s2Deficits.push(defG);
+                  rawLeftTokens.push({ x: ox + c * CELL + CELL / 2, y: oy + r * CELL + CELL / 2, color: dg.color, sign: -1 });
+                });
 
-              // Hollow deficit cells (e.g. ÷6 balanced)
-              tiling.deficits.forEach(([c, r]) => {
-                const defG = svgEl("g", { opacity: 0 }, g2);
-                svgEl("rect", {
-                  x: ox + c * CELL, y: oy + r * CELL, width: CELL, height: CELL,
-                  fill: "var(--deficit-fill)", stroke: "var(--deficit-stroke)", "stroke-width": 1.4, "stroke-dasharray": "3 2"
-                }, defG);
-                scene.s2Deficits.push(defG);
-                rawLeftTokens.push({ x: ox + c * CELL + CELL / 2, y: oy + r * CELL + CELL / 2, color: dg.color, sign: -1 });
-              });
+                // Closed curves inside 10x10 grid
+                tiling.loops.forEach(cells => {
+                  const pathD = tracePolyominoClosedCurve(cells, ox, oy, CELL);
+                  if (pathD) pendingCurves.push({ parent: g2, dStr: pathD });
+                });
 
-              // Closed curves inside 10x10 grid
-              tiling.loops.forEach(cells => {
-                const pathD = tracePolyominoClosedCurve(cells, ox, oy, CELL);
-                if (pathD) pendingCurves.push({ parent: g2, dStr: pathD });
-              });
-
-              // Leftover amber cells
-              tiling.leftovers.forEach(([c, r]) => {
-                const rect = rects[`${c},${r}`];
-                scene.s2LeftCells.push({ el: rect, bgEl: rect, color: dg.color });
-                const mult = showCount === 1 ? dg.digit : 1;
-                for (let k = 0; k < mult; k++) {
+                // Leftover amber cells
+                tiling.leftovers.forEach(([c, r]) => {
+                  const rect = rects[`${c},${r}`];
+                  scene.s2LeftCells.push({ el: rect, bgEl: rect, color: dg.color });
                   rawLeftTokens.push({ x: ox + c * CELL + CELL / 2, y: oy + r * CELL + CELL / 2, color: dg.color, sign: 1 });
-                }
-              });
+                });
+              }
 
               if (tiling.leftovers.length === 0 && tiling.deficits.length === 0) {
                 const tagG = svgEl("g", { opacity: 0 }, g2);
-                svgEl("rect", { x: ox + tS / 2 - 24, y: oy + tS + 8, width: 48, height: 20, rx: 10, fill: "var(--exact-bg)", stroke: "var(--exact-color)", "stroke-width": 1.4 }, tagG);
-                const tt = svgEl("text", { x: ox + tS / 2, y: oy + tS + 22, "text-anchor": "middle", fill: "var(--exact-color)", "font-family": "var(--font-mono)", "font-size": 11, "font-weight": 900 }, tagG);
+                svgEl("rect", { x: stackCenterX - 24, y: START_Y + stackH + 8, width: 48, height: 20, rx: 10, fill: "var(--exact-bg)", stroke: "var(--exact-color)", "stroke-width": 1.4 }, tagG);
+                const tt = svgEl("text", { x: stackCenterX, y: START_Y + stackH + 22, "text-anchor": "middle", fill: "var(--exact-color)", "font-family": "var(--font-mono)", "font-size": 11, "font-weight": 900 }, tagG);
                 tt.textContent = "✓ 0";
                 scene.s2ExactTags.push(tagG);
               }
 
-              bottomEdge = Math.max(bottomEdge, oy + tS + (tiling.deficits.length ? 46 : 36));
+              bottomEdge = Math.max(bottomEdge, START_Y + stackH + (tiling.deficits.length ? 46 : 36));
+            } else {
+              // Thousands and up: same-size plane with a dense cell mesh.
+              // Cell grid resolution grows with the place value (10K -> 100x100, larger -> capped dense mesh).
+              const n = Math.max(10, Math.min(240, Math.round(Math.pow(10, dg.power / 2))));
+              const cell = tS / n;
+              const meshSW = n <= 32 ? 0.6 : (n <= 100 ? 0.45 : 0.3);
+              const rem = Math.abs(w);
+              const remVis = Math.min(rem, n * n);
+
+              for (let b = layers - 1; b >= 0; b--) {
+                const ox = curX + b * offX;
+                const oy = START_Y + (layers - 1 - b) * offY;
+                svgEl("rect", { x: ox, y: oy, width: tS, height: tS, fill: dg.color, "fill-opacity": 0.16 }, g1);
+
+                let gridD = "";
+                for (let i = 1; i < n; i++) {
+                  const p = i * cell;
+                  gridD += `M ${(ox + p).toFixed(1)} ${oy.toFixed(1)} L ${(ox + p).toFixed(1)} ${(oy + tS).toFixed(1)} `;
+                  gridD += `M ${ox.toFixed(1)} ${(oy + p).toFixed(1)} L ${(ox + tS).toFixed(1)} ${(oy + p).toFixed(1)} `;
+                }
+                svgEl("path", { d: gridD, fill: "none", stroke: dg.color, "stroke-opacity": 0.55, "stroke-width": meshSW }, g1);
+                svgEl("rect", { x: ox, y: oy, width: tS, height: tS, fill: "none", stroke: dg.color, "stroke-width": 2 }, g1);
+
+                // Leftover / deficit cells for this plane (true balanced residue w per plane)
+                for (let k = 0; k < remVis; k++) {
+                  const col = n - 1 - (k % n);
+                  const row = n - 1 - Math.floor(k / n);
+                  const cx = ox + col * cell, cy = oy + row * cell;
+                  if (w > 0) {
+                    const rect = svgEl("rect", {
+                      x: cx, y: cy, width: cell, height: cell,
+                      fill: dg.color, "fill-opacity": 0.9, stroke: "var(--cell-stroke)", "stroke-width": n <= 32 ? 0.6 : 0.3
+                    }, g1);
+                    scene.s2LeftCells.push({ el: rect, bgEl: rect, color: dg.color });
+                  } else {
+                    const defG = svgEl("g", { opacity: 0 }, g2);
+                    svgEl("rect", {
+                      x: cx, y: cy, width: cell, height: cell,
+                      fill: "var(--deficit-fill)", stroke: "var(--deficit-stroke)",
+                      "stroke-width": n <= 32 ? 1.0 : 0.5, "stroke-dasharray": "2 1"
+                    }, defG);
+                    scene.s2Deficits.push(defG);
+                  }
+                }
+              }
+
+              // Flyers/tokens from each layer's leftover cells (capped for huge divisors)
+              if (netCard !== 0 && remVis > 0) {
+                const sign = netCard > 0 ? 1 : -1;
+                let pushed = 0;
+                const cap = 400;
+                for (let b = layers - 1; b >= 0 && pushed < cap; b--) {
+                  const ox = curX + b * offX;
+                  const oy = START_Y + (layers - 1 - b) * offY;
+                  for (let k = 0; k < remVis && pushed < cap; k++) {
+                    const col = n - 1 - (k % n);
+                    const row = n - 1 - Math.floor(k / n);
+                    rawLeftTokens.push({ x: ox + col * cell + cell / 2, y: oy + row * cell + cell / 2, color: dg.color, sign });
+                    pushed++;
+                  }
+                }
+              }
+
+              // Net result badge under the stack
+              const bCol = netCard === 0 ? "var(--exact-color)" : netCard < 0 ? "#e11d48" : "#b45309";
+              const bTxt = netCard === 0 ? "✓ 0" : `${netCard > 0 ? "+" : "−"}${fmt(Math.abs(netCard))}`;
+              const bw = Math.max(48, bTxt.length * 8 + 16);
+              const tagG = svgEl("g", { opacity: 0 }, g2);
+              svgEl("rect", { x: stackCenterX - bw / 2, y: START_Y + stackH + 8, width: bw, height: 20, rx: 10, fill: "var(--exact-bg)", stroke: bCol, "stroke-width": 1.4 }, tagG);
+              const tt = svgEl("text", { x: stackCenterX, y: START_Y + stackH + 22, "text-anchor": "middle", fill: bCol, "font-family": "var(--font-mono)", "font-size": 11, "font-weight": 900 }, tagG);
+              tt.textContent = bTxt;
+              scene.s2ExactTags.push(tagG);
+
+              bottomEdge = Math.max(bottomEdge, START_Y + stackH + 36);
             }
-            // Digit > 3 is shown as one grid with an explicit ×digit multiplier badge.
-            if (showCount === 1 && dg.digit > 1) {
-              const xb = svgEl("text", {
-                x: curX + tS + 10, y: START_Y + tS / 2 + 8,
-                fill: dg.color, "font-family": "var(--font-mono)", "font-size": 22, "font-weight": 900
-              }, g1);
-              xb.textContent = `×${dg.digit}`;
-            }
-            curX += showCount * (tS + 14) + 12 + (dg.digit > 3 ? 42 : 0);
+
+            curX += stackW + 14;
           } else if (dg.power === 1 || dg.power === 0) {
             // 10s (1x10 vertical strips) & 1s (1xa0 vertical strip)
             // Tens digit N draws N strips (1..9 columns); 10 tens become a hundred table.
@@ -2349,44 +2421,6 @@
             }
 
             curX += numStrips * (CELL + 8) + 18;
-          } else {
-            // 1,000 .. 1Q Super-Cards
-            const cw = 98, ch = 170;
-            svgEl("rect", {
-              x: curX, y: START_Y, width: cw, height: ch, rx: 12,
-              fill: dg.color, "fill-opacity": 0.14, stroke: dg.color, "stroke-width": 2
-            }, g1);
-            const t1 = svgEl("text", {
-              x: curX + cw / 2, y: START_Y + 26, "text-anchor": "middle",
-              fill: dg.color, "font-family": "var(--font-mono)", "font-size": 15, "font-weight": 900
-            }, g1);
-            t1.textContent = `${dg.digit}×${dg.place}`;
-
-            // Mini 5x2 grid inside card
-            const mc = 14, mx = curX + (cw - 5 * mc) / 2, my = START_Y + 42;
-            for (let r = 0; r < 2; r++) for (let c = 0; c < 5; c++) {
-              svgEl("rect", { x: mx + c * mc, y: my + r * mc, width: mc, height: mc, fill: dg.color, "fill-opacity": 0.55, stroke: "var(--cell-stroke)", "stroke-width": 0.7 }, g1);
-            }
-            const miniLoop = tracePolyominoClosedCurve([[0,0],[1,0],[2,0],[3,0],[4,0],[0,1],[1,1],[2,1],[3,1],[4,1]], mx, my, mc);
-            if (miniLoop) pendingCurves.push({ parent: g2, dStr: miniLoop });
-
-            const netCard = dg.digit * w;
-            const badgeY = START_Y + 94;
-            const bCol = netCard === 0 ? "var(--exact-color)" : netCard < 0 ? "#e11d48" : "#b45309";
-            const t2 = svgEl("text", {
-              x: curX + cw / 2, y: badgeY + 22, "text-anchor": "middle",
-              fill: bCol, "font-family": "var(--font-mono)", "font-size": 15, "font-weight": 900
-            }, g2);
-            t2.textContent = netCard === 0 ? "✓ 0" : `${netCard > 0 ? "+" : "−"}${fmt(Math.abs(netCard))}`;
-            scene.s2ExactTags.push(t2);
-
-            if (netCard !== 0) {
-              const count = Math.min(20, Math.abs(netCard));
-              for (let k = 0; k < count; k++) {
-                rawLeftTokens.push({ x: curX + cw / 2, y: START_Y + ch - 20, color: dg.color, sign: netCard > 0 ? 1 : -1 });
-              }
-            }
-            curX += cw + 14;
           }
 
           // Top place label
