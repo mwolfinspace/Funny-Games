@@ -2743,8 +2743,57 @@
     }
 
     const badges = m2.sets.map((s, i) => renderVennLabelSVG(s, i)).join('');
-    svg.innerHTML = `${defs}${baseRects}${badges}${hiLayers}<g id="venn-placed-layer"></g>`;
+    const zoneLetters = renderZoneLettersSVG();
+    svg.innerHTML = `${defs}${baseRects}${badges}${hiLayers}<g id="venn-placed-layer"></g>${zoneLetters}`;
     renderVennPlacedBlocks();
+  }
+
+  function renderZoneLettersSVG() {
+    const n = m2.sets.length;
+    const maxMask = (1 << n) - 1;
+    const letters = 'ABCDEFGHIJ';
+    const order = [];
+    for (let i = 0; i < n; i++) order.push(1 << i);
+    for (let m = 1; m <= maxMask; m++) if (!order.includes(m)) order.push(m);
+    const blockPts = Object.values(m2.fixedPos || {});
+    const clr = 20;
+    let out = '';
+    order.forEach((mask, idx) => {
+      const cands = [];
+      for (let y = clr; y <= 660 - clr; y += 8) {
+        for (let x = clr; x <= 960 - clr; x += 8) {
+          if (getMaskAtSVGPoint(x, y) !== mask) continue;
+          let ok = true;
+          for (let a = 0; a < 8; a++) {
+            const ang = a * Math.PI / 4;
+            if (getMaskAtSVGPoint(x + clr * Math.cos(ang), y + clr * Math.sin(ang)) !== mask) { ok = false; break; }
+          }
+          if (ok) cands.push({ x, y });
+        }
+      }
+      if (!cands.length) return;
+      let minX = Infinity, minY = Infinity;
+      for (const p of cands) { if (p.x < minX) minX = p.x; if (p.y < minY) minY = p.y; }
+      let best = cands[0], bestScore = Infinity;
+      for (const p of cands) {
+        let minD = Infinity;
+        for (const b of blockPts) {
+          const d = Math.hypot(b.x - p.x, b.y - p.y);
+          if (d < minD) minD = d;
+        }
+        const cornerD = (p.x - minX) + (p.y - minY);
+        const score = cornerD + (minD < 60 ? (60 - minD) * 15 : 0);
+        if (score < bestScore) { bestScore = score; best = p; }
+      }
+      const isSingle = (mask & (mask - 1)) === 0;
+      const setIdx = isSingle ? Math.log2(mask) : -1;
+      const stroke = isSingle ? m2.sets[setIdx].stroke : '#475569';
+      out += `<g transform="translate(${best.x}, ${best.y})" style="pointer-events:none;">
+        <circle r="18" fill="#ffffff" stroke="${stroke}" stroke-width="3"/>
+        <text x="0" y="0" dy="0.35em" text-anchor="middle" font-size="21" font-weight="800" fill="#0f172a">${letters[idx]}</text>
+      </g>`;
+    });
+    return out;
   }
 
   function renderVennPlacedBlocks() {
