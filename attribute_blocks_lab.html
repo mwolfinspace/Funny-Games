@@ -288,18 +288,15 @@
     animation: eyeBlink 4.2s infinite;
   }
 
-  @keyframes faceIdleCycle {
-    0%, 20% { opacity: 1; }
-    25%, 100% { opacity: 0; }
-  }
   .face-mood { opacity: 0; }
-  .face-mood-happy, .face-mood-grumpy, .face-mood-curious, .face-mood-wink {
-    animation: faceIdleCycle 20s linear infinite;
-  }
-  .face-mood-nervous { opacity: 1; }
+  .block-face[data-mood="happy"] .face-mood-happy,
+  .block-face[data-mood="grumpy"] .face-mood-grumpy,
+  .block-face[data-mood="curious"] .face-mood-curious,
+  .block-face[data-mood="wink"] .face-mood-wink,
+  .block-face[data-mood="nervous"] .face-mood-nervous { opacity: 1; }
   .mood-excited .face-mood,
   .mood-sad .face-mood,
-  .mood-grumpy .face-mood { animation: none !important; opacity: 0 !important; }
+  .mood-grumpy .face-mood { opacity: 0 !important; }
   .mood-excited .face-mood-excited,
   .mood-sad .face-mood-sad,
   .mood-grumpy .face-mood-grumpy { opacity: 1 !important; }
@@ -1862,18 +1859,20 @@
     return `${eyes}${mouth}`;
   }
 
+  const FACE_IDLE_MOODS = ['happy', 'grumpy', 'curious', 'wink'];
+
   function getBlockFaceSVG(block, cx, cy, scale, isBomb) {
-    const idle = isBomb ? ['nervous'] : ['happy', 'grumpy', 'curious', 'wink'];
-    const offset = (block.id * 1.37) % 20;
+    const idle = isBomb ? ['nervous'] : FACE_IDLE_MOODS;
+    const initial = isBomb ? 'nervous' : FACE_IDLE_MOODS[Math.floor(Math.random() * FACE_IDLE_MOODS.length)];
+    const nextAt = Date.now() + 7000 + Math.random() * 8000;
     let html = '';
-    idle.forEach((mood, i) => {
-      const delay = isBomb ? 0 : -((offset + i * 5) % 20);
-      html += `<g class="face-mood face-mood-${mood}"${isBomb ? '' : ` style="animation-delay:${delay.toFixed(2)}s;"`}>${faceMoodMarkup(mood, cx, cy, scale)}</g>`;
+    idle.forEach(mood => {
+      html += `<g class="face-mood face-mood-${mood}">${faceMoodMarkup(mood, cx, cy, scale)}</g>`;
     });
     ['excited', 'sad'].forEach(mood => {
       html += `<g class="face-mood face-mood-${mood}">${faceMoodMarkup(mood, cx, cy, scale)}</g>`;
     });
-    return `<g class="block-face">${html}</g>`;
+    return `<g class="block-face" data-mood="${initial}" data-next="${Math.round(nextAt)}">${html}</g>`;
   }
 
   function reactBlockMood(el, mood, ms = 900) {
@@ -1884,6 +1883,25 @@
     clearTimeout(el._moodTimer);
     el._moodTimer = setTimeout(() => el.classList.remove(cls), ms);
   }
+
+  setInterval(() => {
+    const now = Date.now();
+    document.querySelectorAll('.block-face[data-mood]').forEach(face => {
+      const cur = face.getAttribute('data-mood');
+      let next = Number(face.getAttribute('data-next') || 0);
+      if (!next) {
+        face.setAttribute('data-next', String(now + 7000 + Math.random() * 8000));
+        return;
+      }
+      if (now < next) return;
+      if (cur !== 'nervous') {
+        let mood = cur;
+        while (mood === cur) mood = FACE_IDLE_MOODS[Math.floor(Math.random() * FACE_IDLE_MOODS.length)];
+        face.setAttribute('data-mood', mood);
+      }
+      face.setAttribute('data-next', String(now + 7000 + Math.random() * 8000));
+    });
+  }, 500);
 
   function renderBlockSVG(block, opts = {}) {
     const pal = COLOR_PALETTE[block.color];
