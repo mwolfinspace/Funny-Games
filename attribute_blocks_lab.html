@@ -288,6 +288,22 @@
     animation: eyeBlink 4.2s infinite;
   }
 
+  @keyframes faceIdleCycle {
+    0%, 20% { opacity: 1; }
+    25%, 100% { opacity: 0; }
+  }
+  .face-mood { opacity: 0; }
+  .face-mood-happy, .face-mood-grumpy, .face-mood-curious, .face-mood-wink {
+    animation: faceIdleCycle 8s linear infinite;
+  }
+  .face-mood-nervous { opacity: 1; }
+  .mood-excited .face-mood,
+  .mood-sad .face-mood,
+  .mood-grumpy .face-mood { animation: none !important; opacity: 0 !important; }
+  .mood-excited .face-mood-excited,
+  .mood-sad .face-mood-sad,
+  .mood-grumpy .face-mood-grumpy { opacity: 1 !important; }
+
   .under-tags {
     position: absolute;
     top: calc(100% - 4px);
@@ -1784,8 +1800,7 @@
   /* =========================================================================
      4. 2.5D EXTRUDED SVG BLOCK RENDERER + FACES + TAGS + TOOLTIP
      ========================================================================= */
-  function getBlockFaceSVG(block, cx, cy, scale, isBomb) {
-    const mood = isBomb ? 'nervous' : ['happy', 'grumpy', 'curious', 'wink'][(block.id * 7 + 3) % 4];
+  function faceMoodMarkup(mood, cx, cy, scale) {
     const ex = 11.5 * scale, ey = cy - 2 * scale, r = 3.3 * scale;
     let eyes = '', mouth = '';
 
@@ -1820,6 +1835,23 @@
       </g>
       <path d="M ${cx + ex - 4 * scale} ${ey} Q ${cx + ex} ${ey - 4 * scale} ${cx + ex + 4 * scale} ${ey}" fill="none" stroke="#0f172a" stroke-width="${2.4 * scale}" stroke-linecap="round"/>`;
       mouth = `<path d="M ${cx - 6 * scale} ${cy + 5 * scale} Q ${cx + 1 * scale} ${cy + 12 * scale} ${cx + 8 * scale} ${cy + 4 * scale}" fill="none" stroke="#0f172a" stroke-width="${2.3 * scale}" stroke-linecap="round"/>`;
+    } else if (mood === 'excited') {
+      eyes = `<g class="eye-blink">
+        <path d="M ${cx - ex - 4 * scale} ${ey + 1 * scale} Q ${cx - ex} ${ey - 4.5 * scale} ${cx - ex + 4 * scale} ${ey + 1 * scale}" fill="none" stroke="#0f172a" stroke-width="${2.7 * scale}" stroke-linecap="round"/>
+        <path d="M ${cx + ex - 4 * scale} ${ey + 1 * scale} Q ${cx + ex} ${ey - 4.5 * scale} ${cx + ex + 4 * scale} ${ey + 1 * scale}" fill="none" stroke="#0f172a" stroke-width="${2.7 * scale}" stroke-linecap="round"/>
+      </g>`;
+      mouth = `<path d="M ${cx - 8 * scale} ${cy + 4 * scale} Q ${cx} ${cy + 17 * scale} ${cx + 8 * scale} ${cy + 4 * scale} Z" fill="#0f172a"/>`;
+    } else if (mood === 'sad') {
+      eyes = `<g class="eye-blink">
+        <circle cx="${cx - ex}" cy="${ey + 1 * scale}" r="${r}" fill="#0f172a"/>
+        <circle cx="${cx - ex - 1 * scale}" cy="${ey}" r="${r * 0.35}" fill="#fff"/>
+        <circle cx="${cx + ex}" cy="${ey + 1 * scale}" r="${r}" fill="#0f172a"/>
+        <circle cx="${cx + ex - 1 * scale}" cy="${ey}" r="${r * 0.35}" fill="#fff"/>
+      </g>
+      <path d="M ${cx - ex - 4 * scale} ${ey - 4.5 * scale} L ${cx - ex + 4 * scale} ${ey - 2.5 * scale}" stroke="#0f172a" stroke-width="${2.2 * scale}" stroke-linecap="round"/>
+      <path d="M ${cx + ex + 4 * scale} ${ey - 4.5 * scale} L ${cx + ex - 4 * scale} ${ey - 2.5 * scale}" stroke="#0f172a" stroke-width="${2.2 * scale}" stroke-linecap="round"/>`;
+      mouth = `<path d="M ${cx - 6 * scale} ${cy + 11 * scale} Q ${cx} ${cy + 5 * scale} ${cx + 6 * scale} ${cy + 11 * scale}" fill="none" stroke="#0f172a" stroke-width="${2.3 * scale}" stroke-linecap="round"/>
+        <circle cx="${cx + ex + 3 * scale}" cy="${ey + 5 * scale}" r="${2.1 * scale}" fill="#38bdf8"/>`;
     } else {
       eyes = `<circle cx="${cx - ex}" cy="${ey}" r="${r * 1.25}" fill="#fff" stroke="#0f172a" stroke-width="${1.5 * scale}"/>
         <circle cx="${cx - ex}" cy="${ey}" r="${r * 0.5}" fill="#0f172a"/>
@@ -1827,7 +1859,30 @@
         <circle cx="${cx + ex}" cy="${ey}" r="${r * 0.5}" fill="#0f172a"/>`;
       mouth = `<path d="M ${cx - 8 * scale} ${cy + 9 * scale} Q ${cx - 4 * scale} ${cy + 5 * scale} ${cx} ${cy + 9 * scale} T ${cx + 8 * scale} ${cy + 9 * scale}" fill="none" stroke="#0f172a" stroke-width="${2.2 * scale}" stroke-linecap="round"/>`;
     }
-    return `<g class="block-face">${eyes}${mouth}</g>`;
+    return `${eyes}${mouth}`;
+  }
+
+  function getBlockFaceSVG(block, cx, cy, scale, isBomb) {
+    const idle = isBomb ? ['nervous'] : ['happy', 'grumpy', 'curious', 'wink'];
+    const offset = (block.id * 0.73) % 8;
+    let html = '';
+    idle.forEach((mood, i) => {
+      const delay = isBomb ? 0 : -((offset + i * 2) % 8);
+      html += `<g class="face-mood face-mood-${mood}"${isBomb ? '' : ` style="animation-delay:${delay.toFixed(2)}s;"`}>${faceMoodMarkup(mood, cx, cy, scale)}</g>`;
+    });
+    ['excited', 'sad'].forEach(mood => {
+      html += `<g class="face-mood face-mood-${mood}">${faceMoodMarkup(mood, cx, cy, scale)}</g>`;
+    });
+    return `<g class="block-face">${html}</g>`;
+  }
+
+  function reactBlockMood(el, mood, ms = 900) {
+    if (!el) return;
+    const cls = 'mood-' + mood;
+    el.classList.remove('mood-excited', 'mood-sad', 'mood-grumpy');
+    el.classList.add(cls);
+    clearTimeout(el._moodTimer);
+    el._moodTimer = setTimeout(() => el.classList.remove(cls), ms);
   }
 
   function renderBlockSVG(block, opts = {}) {
@@ -2368,6 +2423,7 @@
 
     SFX.boom();
     FX.explosion(bRect.left + bRect.width / 2, bRect.top + bRect.height / 2);
+    board.querySelectorAll('.block-wrap').forEach(el => reactBlockMood(el, 'sad', 700));
     board.classList.add('shake');
     setTimeout(() => board.classList.remove('shake'), 400);
     if (bombSlot) bombSlot.style.opacity = '0';
@@ -2421,6 +2477,7 @@
 
     if (matches.length === 0) {
       SFX.unpop();
+      document.querySelectorAll('#m1-board .block-wrap').forEach(el => reactBlockMood(el, 'sad', 650));
       spawnFloatBadge(boardRect.left + boardRect.width / 2, boardRect.top + boardRect.height / 2, '0', '#64748b');
       m1.selected = [];
       m1.turn = activeTeam === 'red' ? 'blue' : 'red';
@@ -2446,6 +2503,7 @@
       const sRect = slot.getBoundingClientRect();
 
       const flyer = createBlockElement(blk);
+      reactBlockMood(flyer, 'excited', 800);
       flyer.style.position = 'fixed';
       flyer.style.left = sRect.left + 'px'; flyer.style.top = sRect.top + 'px';
       flyer.style.width = sRect.width + 'px'; flyer.style.height = sRect.height + 'px';
@@ -2465,6 +2523,7 @@
         const mini = document.createElement('div');
         mini.className = 'tray-mini';
         const mb = createBlockElement(blk);
+        reactBlockMood(mb, 'excited', 1100);
         mb.style.width = '100%'; mb.style.height = '100%';
         mini.appendChild(mb);
         tray.appendChild(mini);
@@ -2865,6 +2924,7 @@
     const sc = targetPt.matrixTransform(ctm);
 
     const flyer = createBlockElement(blk);
+    reactBlockMood(flyer, 'excited', 700);
     flyer.style.position = 'fixed';
     flyer.style.left = (curRect.left + curRect.width / 2) + 'px';
     flyer.style.top = (curRect.top + curRect.height / 2) + 'px';
@@ -2892,6 +2952,8 @@
     if (chosenMask === correctMask) {
       m2.score += 1;
       SFX.success();
+      const curEl = document.querySelector('#m2-current-block .block-wrap');
+      reactBlockMood(curEl, 'excited', 800);
       spawnFloatBadge(clientX, clientY, '+1', '#10b981');
       if (state.m2Timer === '30pm3') {
         m2.timeLeft += 3;
@@ -2908,6 +2970,8 @@
           if (!m2.placed[chosenMask]) m2.placed[chosenMask] = [];
           m2.placed[chosenMask].push(blk);
           renderVennPlacedBlocks();
+          const placedEl = document.querySelector(`#venn-placed-layer [data-block-id="${blk.id}"]`);
+          reactBlockMood(placedEl, 'excited', 1100);
           m2.idx += 1;
           updateM2UI();
           state.busy = false;
@@ -2917,6 +2981,8 @@
     } else {
       m2.score -= 1;
       SFX.wrong();
+      const curEl = document.querySelector('#m2-current-block .block-wrap');
+      reactBlockMood(curEl, 'sad', 900);
       spawnFloatBadge(clientX, clientY, '-1', '#ef4444');
       if (state.m2Timer === '30pm3') {
         m2.timeLeft = Math.max(0, m2.timeLeft - 3);
@@ -3211,11 +3277,17 @@
         node.classList.add('tested-rejected');
         state.busy = false;
       };
-      setTimeout(() => { flashLaser('m3-laser-p'); SFX.boing(); }, 290);
+      setTimeout(() => {
+        flashLaser('m3-laser-p'); SFX.boing();
+        reactBlockMood(node.querySelector('.block-wrap'), 'sad', 800);
+      }, 290);
     } else if (!passR) {
       SFX.gatePass();
       setTimeout(() => flashLaser('m3-laser-p'), 160);
-      setTimeout(() => { flashLaser('m3-laser-r'); SFX.boing(); }, 480);
+      setTimeout(() => {
+        flashLaser('m3-laser-r'); SFX.boing();
+        reactBlockMood(node.querySelector('.block-wrap'), 'sad', 800);
+      }, 480);
 
       node.animate([
         { left: xLeft + '%' },
@@ -3230,7 +3302,10 @@
     } else {
       SFX.gateDouble();
       setTimeout(() => flashLaser('m3-laser-p'), 180);
-      setTimeout(() => flashLaser('m3-laser-r'), 420);
+      setTimeout(() => {
+        flashLaser('m3-laser-r');
+        reactBlockMood(node.querySelector('.block-wrap'), 'excited', 1000);
+      }, 420);
 
       node.animate([
         { left: xLeft + '%' },
@@ -3255,6 +3330,7 @@
 
       document.getElementById('m3-purple-wm').classList.add('revealed');
       document.getElementById('m3-red-wm').classList.add('revealed');
+      document.querySelectorAll('#m3-blocks-layer .block-wrap').forEach(el => reactBlockMood(el, 'excited', 1800));
 
       let wave = 0;
       ALL_BLOCKS.forEach((blk, idx) => {
@@ -3297,6 +3373,7 @@
       }, 950);
     } else {
       SFX.wrong();
+      document.querySelectorAll('#m3-blocks-layer .block-wrap').forEach(el => reactBlockMood(el, 'sad', 900));
       const r = document.getElementById('m3-guess-btn').getBoundingClientRect();
       spawnFloatBadge(r.left + r.width / 2, r.top, `❌ ${t('gateWrong')}`, '#ef4444');
       document.getElementById('m3-stage').classList.add('shake');
