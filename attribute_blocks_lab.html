@@ -1571,14 +1571,15 @@
   }
 
   function encodeModeConfig(mode, diff, timerKey) {
-    if (mode === 1) return diff === 'easy' ? 0 : 1;
+    if (mode === 1) return diff === 'easy' ? 0 : (diff === 'hard' ? 1 : 19);
     if (mode === 2) return (diff === 'easy' ? 2 : 10) + Math.max(0, TIMER_MODES.indexOf(timerKey));
     return 18;
   }
 
   function decodeModeConfig(idx) {
     if (idx === 0) return { mode: 1, diff: 'easy', timer: 'inf' };
-    if (idx === 1) return { mode: 1, diff: 'medium', timer: 'inf' };
+    if (idx === 1) return { mode: 1, diff: 'hard', timer: 'inf' };
+    if (idx === 19) return { mode: 1, diff: 'medium', timer: 'inf' };
     if (idx >= 2 && idx <= 9) return { mode: 2, diff: 'easy', timer: TIMER_MODES[idx - 2] };
     if (idx >= 10 && idx <= 17) return { mode: 2, diff: 'medium', timer: TIMER_MODES[idx - 10] };
     if (idx === 18) return { mode: 3, diff: 'easy', timer: 'inf' };
@@ -2193,17 +2194,23 @@
       b18.textContent = '🟢 18';
       b18.onclick = () => { state.m1Diff = 'easy'; state.numSeed = randomNumSeed(); startActiveMode(); };
 
+      const b28 = document.createElement('button');
+      b28.type = 'button';
+      b28.className = 'tb-btn' + (state.m1Diff === 'medium' ? ' active' : '');
+      b28.textContent = '🟡 28';
+      b28.onclick = () => { state.m1Diff = 'medium'; state.numSeed = randomNumSeed(); startActiveMode(); };
+
       const b36 = document.createElement('button');
       b36.type = 'button';
-      b36.className = 'tb-btn' + (state.m1Diff === 'medium' ? ' active' : '');
+      b36.className = 'tb-btn' + (state.m1Diff === 'hard' ? ' active' : '');
       b36.textContent = '🟠 36';
-      b36.onclick = () => { state.m1Diff = 'medium'; state.numSeed = randomNumSeed(); startActiveMode(); };
+      b36.onclick = () => { state.m1Diff = 'hard'; state.numSeed = randomNumSeed(); startActiveMode(); };
 
       const rst = document.createElement('button');
       rst.type = 'button';
       rst.className = 'tb-btn'; rst.innerHTML = `🔄 ${t('restart')}`;
       rst.onclick = () => { state.numSeed = randomNumSeed(); startActiveMode(); };
-      c.append(b18, b36, rst);
+      c.append(b18, b28, b36, rst);
     } else if (state.mode === 2) {
       const b2 = document.createElement('button');
       b2.type = 'button';
@@ -2356,7 +2363,7 @@
 
   function generateOrganicPositions(count, rng) {
     const pts = [];
-    const minDist = count === 18 ? 16.5 : 11.2;
+    const minDist = count === 18 ? 16.5 : (count === 28 ? 13.2 : 11.2);
     for (let i = 0; i < count; i++) {
       let best = null, bestD = -1;
       for (let tries = 0; tries < 45; tries++) {
@@ -2385,7 +2392,7 @@
     document.getElementById('m1-red-tray').innerHTML = '';
     document.getElementById('m1-blue-tray').innerHTML = '';
 
-    const count = state.m1Diff === 'easy' ? 18 : 36;
+    const count = state.m1Diff === 'easy' ? 18 : (state.m1Diff === 'medium' ? 28 : 36);
     m1.blocks = seededShuffle(ALL_BLOCKS, rng).slice(0, count);
     m1.remainingIds = new Set(m1.blocks.map(b => b.id));
     m1.bombId = m1.blocks[Math.floor(rng() * m1.blocks.length)].id;
@@ -2396,7 +2403,7 @@
     board.querySelectorAll('.m1-block-slot').forEach(e => e.remove());
 
     const pts = generateOrganicPositions(count, rng);
-    const slotSize = count === 18 ? 114 : 90;
+    const slotSize = count === 18 ? 114 : (count === 28 ? 100 : 90);
 
     m1.blocks.forEach((blk, idx) => {
       const slot = document.createElement('div');
