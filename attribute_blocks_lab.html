@@ -2688,16 +2688,50 @@
     }, 100);
   }
 
-  function renderVennLabelSVG(s) {
+  function findVennLabelSpot(s, totalW, totalH, taken) {
+    const blocks = Object.values(m2.fixedPos || {});
+    const half = M2_BLOCK_SIZE * 0.42;
+    let best = null, bestScore = -Infinity;
+    for (let y = s.y + totalH / 2 + 4; y <= s.y + s.h - totalH / 2 - 4; y += 12) {
+      for (let x = s.x + totalW / 2 + 6; x <= s.x + s.w - totalW / 2 - 6; x += 12) {
+        const x1 = x - totalW / 2, x2 = x + totalW / 2;
+        const y1 = y - totalH / 2, y2 = y + totalH / 2;
+        if (!pointInRoundedRect(x1, y1, s) || !pointInRoundedRect(x2, y1, s) ||
+            !pointInRoundedRect(x1, y2, s) || !pointInRoundedRect(x2, y2, s)) continue;
+        let overlap = 0, minD = Infinity;
+        for (const p of blocks) {
+          const ox = Math.max(0, Math.min(x2, p.x + half) - Math.max(x1, p.x - half));
+          const oy = Math.max(0, Math.min(y2, p.y + half) - Math.max(y1, p.y - half));
+          overlap += ox * oy;
+          const d = Math.hypot(p.x - x, p.y - y);
+          if (d < minD) minD = d;
+        }
+        for (const r of taken) {
+          const ox = Math.max(0, Math.min(x2, r.x2) - Math.max(x1, r.x1));
+          const oy = Math.max(0, Math.min(y2, r.y2) - Math.max(y1, r.y1));
+          overlap += ox * oy;
+        }
+        const score = -overlap * 50 + Math.min(minD, 160);
+        if (score > bestScore) { bestScore = score; best = { x, y }; }
+      }
+    }
+    return best || { x: s.x + s.w / 2, y: s.y + s.h / 2 };
+  }
+
+  function renderVennLabelSVG(s, taken) {
     const name = I18N[state.lang].attrNames[s.attr];
-    const fs = 46;
-    const tw = Math.max(70, name.length * fs * 0.62);
-    const icoSize = 46;
-    const startX = -(icoSize + 10 + tw) / 2;
+    const fs = 42;
+    const icoSize = 40;
+    const tw = Math.max(60, name.length * fs * 0.62);
+    const totalW = icoSize + 8 + tw;
+    const totalH = 46;
+    const pos = findVennLabelSpot(s, totalW, totalH, taken);
+    if (taken) taken.push({ x1: pos.x - totalW / 2, y1: pos.y - totalH / 2, x2: pos.x + totalW / 2, y2: pos.y + totalH / 2 });
+    const startX = -totalW / 2;
     const ico = renderAttrIconSVG(s.attr).replace('<svg ', `<svg x="${startX}" y="${-icoSize / 2}" width="${icoSize}" height="${icoSize}" `);
-    return `<g transform="translate(${s.lx}, ${s.ly}) rotate(-90)" style="pointer-events:none;opacity:0.24;">
+    return `<g transform="translate(${pos.x}, ${pos.y})" style="pointer-events:none;opacity:0.24;">
       ${ico}
-      <text x="${startX + icoSize + 10}" y="0" dy="0.35em" text-anchor="start" font-size="${fs}" font-weight="800" fill="${s.stroke}" letter-spacing="0.5">${name}</text>
+      <text x="${startX + icoSize + 8}" y="0" dy="0.35em" text-anchor="start" font-size="${fs}" font-weight="800" fill="${s.stroke}" letter-spacing="0.5">${name}</text>
     </g>`;
   }
 
@@ -2728,7 +2762,8 @@
       hiLayers += `<g id="vhi-${mask}" mask="url(#vmask-ex-${mask})" style="opacity:0;transition:opacity 0.14s ease;pointer-events:none;">${inner}</g>`;
     }
 
-    const badges = m2.sets.map(renderVennLabelSVG).join('');
+    const taken = [];
+    const badges = m2.sets.map(s => renderVennLabelSVG(s, taken)).join('');
     svg.innerHTML = `${defs}${baseRects}${badges}${hiLayers}<g id="venn-placed-layer"></g>`;
     renderVennPlacedBlocks();
   }
