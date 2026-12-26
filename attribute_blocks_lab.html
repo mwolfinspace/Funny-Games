@@ -2525,23 +2525,93 @@
     return mask;
   }
 
+  const M2_BLOCK_SIZE = 96;
+  const M2_SLOT_STEP = 6;
+
+  function buildMaskCandidatePool(mask) {
+    const clr = M2_BLOCK_SIZE * 0.42 + 6;
+    const pool = [];
+    const map = new Map();
+    for (let y = clr; y <= 660 - clr; y += M2_SLOT_STEP) {
+      for (let x = clr; x <= 960 - clr; x += M2_SLOT_STEP) {
+        if (getMaskAtSVGPoint(x, y) !== mask) continue;
+        let ok = true;
+        for (let a = 0; a < 12; a++) {
+          const ang = a * Math.PI / 6;
+          if (getMaskAtSVGPoint(x + clr * Math.cos(ang), y + clr * Math.sin(ang)) !== mask) { ok = false; break; }
+        }
+        if (!ok) continue;
+        const p = { x, y };
+        pool.push(p);
+        map.set(Math.round(x / M2_SLOT_STEP) + ',' + Math.round(y / M2_SLOT_STEP), p);
+      }
+    }
+    return { pool, map };
+  }
+
+  function m2GridLayouts(n) {
+    const res = [];
+    for (let cols = 1; cols <= n; cols++) {
+      for (let rows = 1; rows <= n; rows++) {
+        if (cols * rows < n || cols * rows > n + 1) continue;
+        const cells = [];
+        for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++)
+          cells.push({ dx: c - (cols - 1) / 2, dy: r - (rows - 1) / 2 });
+        if (cells.length > n) {
+          cells.sort((a, b) => Math.hypot(a.dx, a.dy) - Math.hypot(b.dx, b.dy));
+          cells.length = n;
+        }
+        res.push(cells);
+      }
+    }
+    return res;
+  }
+
+  function pickCenteredSlots(poolInfo, count) {
+    const { pool, map } = poolInfo;
+    if (!pool.length) return [];
+    let cx = 0, cy = 0;
+    for (const p of pool) { cx += p.x; cy += p.y; }
+    cx /= pool.length; cy /= pool.length;
+    const sorted = pool.map(p => ({ x: p.x, y: p.y, d: Math.hypot(p.x - cx, p.y - cy) }))
+      .sort((a, b) => a.d - b.d);
+    if (count === 1) return [sorted[0]];
+
+    const sep = M2_BLOCK_SIZE * 0.84;
+    const tol2 = (M2_SLOT_STEP * 1.1) * (M2_SLOT_STEP * 1.1);
+    const anchors = sorted.slice(0, 180);
+    let best = null, bestCost = Infinity;
+    for (const cells of m2GridLayouts(count)) {
+      for (const a of anchors) {
+        let ok = true, cost = 0;
+        const snapped = [];
+        for (const cell of cells) {
+          const tx = a.x + cell.dx * sep, ty = a.y + cell.dy * sep;
+          let bp = null, bd = Infinity;
+          const gx = Math.round(tx / M2_SLOT_STEP), gy = Math.round(ty / M2_SLOT_STEP);
+          for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+            const p = map.get((gx + dx) + ',' + (gy + dy));
+            if (!p) continue;
+            const d = (p.x - tx) * (p.x - tx) + (p.y - ty) * (p.y - ty);
+            if (d < bd) { bd = d; bp = p; }
+          }
+          if (!bp || bd > tol2) { ok = false; break; }
+          snapped.push(bp);
+          cost += Math.hypot(bp.x - cx, bp.y - cy);
+        }
+        if (ok && cost < bestCost) { bestCost = cost; best = snapped; }
+      }
+    }
+    if (best) return best;
+    return sorted.slice(0, count);
+  }
+
   function precomputeFixedVennSlots() {
     m2.fixedPos = {};
     const n = m2.sets.length;
     const maxMask = (1 << n) - 1;
-    const candidates = {};
-    for (let m = 1; m <= maxMask; m++) candidates[m] = [];
-
-    for (let y = 92; y <= 602; y += 22) {
-      for (let x = 72; x <= 888; x += 22) {
-        const m = getMaskAtSVGPoint(x, y);
-        if (m === 0) continue;
-        if (getMaskAtSVGPoint(x + 15, y) === m && getMaskAtSVGPoint(x - 15, y) === m &&
-            getMaskAtSVGPoint(x, y + 15) === m && getMaskAtSVGPoint(x, y - 15) === m) {
-          candidates[m].push({ x, y });
-        }
-      }
-    }
+    const pools = {};
+    for (let m = 1; m <= maxMask; m++) pools[m] = buildMaskCandidatePool(m);
 
     const byMask = {};
     ALL_BLOCKS.forEach(blk => {
@@ -2555,32 +2625,10 @@
 
     for (const [maskStr, blks] of Object.entries(byMask)) {
       const mask = Number(maskStr);
-      const pool = candidates[mask] || [{ x: 480, y: 330 }];
-      const picked = [];
+      const slots = pickCenteredSlots(pools[mask], blks.length);
       blks.forEach((blk, idx) => {
-        if (idx === 0) {
-          const cx = pool.reduce((s, p) => s + p.x, 0) / pool.length;
-          const cy = pool.reduce((s, p) => s + p.y, 0) / pool.length;
-          let best = pool[0], bestD = Infinity;
-          for (const p of pool) {
-            const d = Math.hypot(p.x - cx, p.y - cy);
-            if (d < bestD) { bestD = d; best = p; }
-          }
-          picked.push(best);
-          m2.fixedPos[blk.id] = { mask, x: best.x, y: best.y };
-        } else {
-          let best = pool[0], bestMin = -1;
-          for (const p of pool) {
-            let minD = Infinity;
-            for (const q of picked) {
-              const d = Math.hypot(p.x - q.x, p.y - q.y);
-              if (d < minD) minD = d;
-            }
-            if (minD > bestMin) { bestMin = minD; best = p; }
-          }
-          picked.push(best);
-          m2.fixedPos[blk.id] = { mask, x: best.x, y: best.y };
-        }
+        const p = slots[idx] || { x: 480, y: 330 };
+        m2.fixedPos[blk.id] = { mask, x: p.x, y: p.y };
       });
     }
   }
@@ -2602,14 +2650,14 @@
 
     if (nSets === 2) {
       m2.sets = [
-        { attr: chosen[0], x: 55,  y: 95, w: 515, h: 495, rx: 95, stroke: '#7c3aed', fill: 'rgba(124,58,237,0.08)', bx: 210, by: 48 },
-        { attr: chosen[1], x: 390, y: 95, w: 515, h: 495, rx: 95, stroke: '#0284c7', fill: 'rgba(2,132,199,0.08)',  bx: 750, by: 48 }
+        { attr: chosen[0], x: 20,  y: 15, w: 580, h: 630, rx: 110, stroke: '#7c3aed', fill: 'rgba(124,58,237,0.08)', lx: 74,  ly: 330 },
+        { attr: chosen[1], x: 360, y: 15, w: 580, h: 630, rx: 110, stroke: '#0284c7', fill: 'rgba(2,132,199,0.08)',  lx: 886, ly: 330 }
       ];
     } else {
       m2.sets = [
-        { attr: chosen[0], x: 255, y: 55,  w: 450, h: 375, rx: 88, stroke: '#7c3aed', fill: 'rgba(124,58,237,0.08)', bx: 480, by: 30 },
-        { attr: chosen[1], x: 55,  y: 235, w: 475, h: 375, rx: 88, stroke: '#0284c7', fill: 'rgba(2,132,199,0.08)',  bx: 155, by: 632 },
-        { attr: chosen[2], x: 430, y: 235, w: 475, h: 375, rx: 88, stroke: '#ea580c', fill: 'rgba(234,88,12,0.08)',  bx: 805, by: 632 }
+        { attr: chosen[0], x: 150, y: 10,  w: 660, h: 400, rx: 95, stroke: '#7c3aed', fill: 'rgba(124,58,237,0.08)', lx: 206, ly: 210 },
+        { attr: chosen[1], x: 15,  y: 150, w: 575, h: 500, rx: 80, stroke: '#0284c7', fill: 'rgba(2,132,199,0.08)',  lx: 71,  ly: 400 },
+        { attr: chosen[2], x: 370, y: 150, w: 575, h: 500, rx: 80, stroke: '#ea580c', fill: 'rgba(234,88,12,0.08)',  lx: 889, ly: 400 }
       ];
     }
 
@@ -2642,25 +2690,14 @@
 
   function renderVennLabelSVG(s) {
     const name = I18N[state.lang].attrNames[s.attr];
-    const ico = renderAttrIconSVG(s.attr).replace('<svg ', '<svg width="34" height="34" ');
-    if (state.dispMode === 'icon') {
-      return `<g transform="translate(${s.bx - 26}, ${s.by - 24})" style="pointer-events:none;">
-        <rect width="52" height="48" rx="14" fill="#fff" stroke="${s.stroke}" stroke-width="3.2"/>
-        <g transform="translate(9,7)">${ico}</g>
-      </g>`;
-    }
-    if (state.dispMode === 'text') {
-      const w = Math.max(96, name.length * 11 + 28);
-      return `<g transform="translate(${s.bx - w / 2}, ${s.by - 21})" style="pointer-events:none;">
-        <rect width="${w}" height="42" rx="13" fill="#fff" stroke="${s.stroke}" stroke-width="3.2"/>
-        <text x="${w / 2}" y="27" text-anchor="middle" font-size="16.5" font-weight="800" fill="#0f172a">${name}</text>
-      </g>`;
-    }
-    const w = Math.max(122, name.length * 10 + 58);
-    return `<g transform="translate(${s.bx - w / 2}, ${s.by - 23})" style="pointer-events:none;">
-      <rect width="${w}" height="46" rx="14" fill="#fff" stroke="${s.stroke}" stroke-width="3.2"/>
-      <g transform="translate(8,6)">${ico}</g>
-      <text x="${48 + (w - 54) / 2}" y="29" text-anchor="middle" font-size="15.5" font-weight="800" fill="#0f172a">${name}</text>
+    const fs = 46;
+    const tw = Math.max(70, name.length * fs * 0.62);
+    const icoSize = 46;
+    const startX = -(icoSize + 10 + tw) / 2;
+    const ico = renderAttrIconSVG(s.attr).replace('<svg ', `<svg x="${startX}" y="${-icoSize / 2}" width="${icoSize}" height="${icoSize}" `);
+    return `<g transform="translate(${s.lx}, ${s.ly}) rotate(-90)" style="pointer-events:none;opacity:0.24;">
+      ${ico}
+      <text x="${startX + icoSize + 10}" y="0" dy="0.35em" text-anchor="start" font-size="${fs}" font-weight="800" fill="${s.stroke}" letter-spacing="0.5">${name}</text>
     </g>`;
   }
 
@@ -2692,7 +2729,7 @@
     }
 
     const badges = m2.sets.map(renderVennLabelSVG).join('');
-    svg.innerHTML = `${defs}${baseRects}${hiLayers}<g id="venn-placed-layer"></g>${badges}`;
+    svg.innerHTML = `${defs}${baseRects}${badges}${hiLayers}<g id="venn-placed-layer"></g>`;
     renderVennPlacedBlocks();
   }
 
@@ -2703,7 +2740,7 @@
     for (const arr of Object.values(m2.placed)) {
       arr.forEach(blk => {
         const pos = m2.fixedPos[blk.id] || { x: 480, y: 330 };
-        const size = 76;
+        const size = M2_BLOCK_SIZE;
         html += `<g data-block-id="${blk.id}" transform="translate(${pos.x - size / 2},${pos.y - size / 2})" style="cursor:pointer;">
           ${renderBlockSVG(blk).replace('<svg class="block-svg" ', `<svg width="${size}" height="${size}" `)}
         </g>`;
@@ -2778,7 +2815,7 @@
 
     flyer.animate([
       { transform: 'translate(-50%, -50%) scale(1.1)', opacity: 1 },
-      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(0.76)`, opacity: 1 }
+      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(${M2_BLOCK_SIZE / 100})`, opacity: 1 }
     ], { duration: 300, easing: 'cubic-bezier(0.22, 0.85, 0.32, 1)', fill: 'forwards' })
     .onfinish = () => { flyer.remove(); onDone(); };
   }
